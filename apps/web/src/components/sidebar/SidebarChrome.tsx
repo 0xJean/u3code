@@ -209,10 +209,12 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
 
 function SidebarUtilityItem({
   icon,
+  isActive = false,
   label,
   onClick,
 }: {
   icon: ReactNode;
+  isActive?: boolean;
   label: string;
   onClick: () => void;
 }) {
@@ -220,7 +222,7 @@ function SidebarUtilityItem({
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton aria-label={label} isActive={isActive} onClick={onClick} size="icon">
             {icon}
           </SidebarMenuButton>
         }
@@ -237,6 +239,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const { isMobile, setOpenMobile } = useSidebar();
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
+  });
+  const isOnCockpit = useLocation({
+    select: (location) => location.pathname === "/cockpit",
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
@@ -312,6 +317,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           ) : null}
           <SidebarUtilityItem
             icon={<LayoutDashboardIcon />}
+            isActive={isOnCockpit}
             label={gt("Team Cockpit")}
             onClick={handleCockpitClick}
           />

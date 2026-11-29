@@ -76,6 +76,7 @@ import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { cn } from "~/lib/utils";
+import { useCockpitBridgeStore } from "~/state/cockpitBridgeStore";
 import { useProjects } from "~/state/entities";
 import { teamHubEnvironment } from "~/state/teamHub";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -1405,14 +1406,20 @@ export function WorkItemDetailDialog({
         break;
     }
 
-    await handleNewThread(
+    useCockpitBridgeStore
+      .getState()
+      .setPendingThreadWorkItem(activeDetail.workItem.id, activeDetail.workItem.code);
+
+    const opened = await handleNewThread(
       scopeProjectRef(selectedLocalProject.environmentId, selectedLocalProject.id),
       {
         prompt,
       },
     );
     setLaunchingAction(null);
-    onClose();
+    if (!opened) {
+      onClose();
+    }
   };
 
   const latestGates = resolveLatestGateApprovals(activeDetail?.gateApprovals ?? []);
@@ -1888,7 +1895,6 @@ export function WorkItemDetailDialog({
                               size="xs"
                               variant="ghost-muted"
                               onClick={() => {
-                                onClose();
                                 onOpenDocsRules();
                               }}
                             >
@@ -1906,7 +1912,6 @@ export function WorkItemDetailDialog({
                               size="xs"
                               variant="ghost-muted"
                               onClick={() => {
-                                onClose();
                                 onOpenPromptSettings();
                               }}
                             >

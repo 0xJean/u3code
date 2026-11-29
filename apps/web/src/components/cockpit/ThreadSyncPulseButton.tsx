@@ -25,6 +25,7 @@ import { Input } from "~/components/ui/input";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
+import { useCockpitBridgeStore } from "~/state/cockpitBridgeStore";
 import { teamHubEnvironment } from "~/state/teamHub";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatCockpitCommandError } from "./cockpitError";
@@ -33,12 +34,20 @@ interface ThreadSyncPulseButtonProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly threadTitle: string;
+  readonly defaultWorkItemId?: string | null | undefined;
+  readonly triggerVariant?: "ghost-muted" | "outline" | undefined;
+  readonly triggerLabel?: string | undefined;
+  readonly onPublished?: (() => void) | undefined;
 }
 
 export function ThreadSyncPulseButton({
   environmentId,
   threadId,
   threadTitle,
+  defaultWorkItemId,
+  triggerVariant,
+  triggerLabel,
+  onPublished,
 }: ThreadSyncPulseButtonProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -93,8 +102,12 @@ export function ThreadSyncPulseButton({
     }
 
     setHubStatus(statusRes.value);
-    const firstWorkspace = statusRes.value.me?.workspaces[0];
-    if (!statusRes.value.connected || !firstWorkspace) {
+    const bridgeState = useCockpitBridgeStore.getState();
+    const targetWorkspace =
+      (bridgeState.selectedWorkspaceId
+        ? statusRes.value.me?.workspaces.find((ws) => ws.id === bridgeState.selectedWorkspaceId)
+        : undefined) ?? statusRes.value.me?.workspaces[0];
+    if (!statusRes.value.connected || !targetWorkspace) {
       setOverview(null);
       setLoading(false);
       return;
@@ -102,12 +115,18 @@ export function ThreadSyncPulseButton({
 
     const overviewRes = await fetchOverview({
       environmentId,
-      input: { workspaceId: firstWorkspace.id },
+      input: {
+        workspaceId: targetWorkspace.id,
+        ...(bridgeState.selectedProjectId ? { projectId: bridgeState.selectedProjectId } : {}),
+      },
     });
     setLoading(false);
 
     if (overviewRes._tag === "Success") {
       setOverview(overviewRes.value);
+      const preferredCard = defaultWorkItemId
+        ? overviewRes.value.cards.find((card) => card.workItem.id === defaultWorkItemId)
+        : undefined;
       const matchedCode = draftRes._tag === "Success" ? draftRes.value.workItemCode : null;
       const matchedCard = matchedCode
         ? overviewRes.value.cards.find(
@@ -115,7 +134,10 @@ export function ThreadSyncPulseButton({
           )
         : undefined;
       setSelectedWorkItemId(
-        matchedCard?.workItem.id ?? overviewRes.value.cards[0]?.workItem.id ?? "",
+        preferredCard?.workItem.id ??
+          matchedCard?.workItem.id ??
+          overviewRes.value.cards[0]?.workItem.id ??
+          "",
       );
     } else {
       setErrorMessage(
@@ -169,6 +191,7 @@ export function ThreadSyncPulseButton({
         title: gt("Pulse synced to Team Hub"),
         type: "success",
       });
+      onPublished?.();
     } else {
       setErrorMessage(formatCockpitCommandError(res, gt("Failed to publish pulse.")));
     }
@@ -182,13 +205,11 @@ export function ThreadSyncPulseButton({
             <Button
               aria-label={gt("Sync progress pulse to Team Hub")}
               size="xs"
-              variant="ghost-muted"
+              variant={triggerVariant ?? "ghost-muted"}
               onClick={() => void handleOpen()}
             >
               <RadioIcon />
-              <span>
-                <T>Sync Pulse</T>
-              </span>
+              <span>{triggerLabel ?? <T>Sync Pulse</T>}</span>
             </Button>
           }
           label={gt("Extract a structured progress pulse from this thread and sync to Team Hub")}

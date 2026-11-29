@@ -32,6 +32,7 @@ import {
   type WorkflowStage,
   type WorkspaceMember,
 } from "@u3code/hub-contracts";
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
@@ -100,14 +101,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
-import { SidebarInset } from "~/components/ui/sidebar";
+import { SidebarInset, useSidebar } from "~/components/ui/sidebar";
 import { Textarea } from "~/components/ui/textarea";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useNavigateToMainApp } from "~/components/sidebar/mainAppLocation";
 import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
+import {
+  buildCockpitSearch,
+  parseCockpitSection,
+  useCockpitBridgeStore,
+  type CockpitRouteSearch,
+  type CockpitSection,
+} from "~/state/cockpitBridgeStore";
 import { useProjects } from "~/state/entities";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { teamHubEnvironment } from "~/state/teamHub";
@@ -157,20 +167,7 @@ import {
   pickMatchingWorkspaceProject,
 } from "./workItemPrompt";
 
-export type CockpitSection =
-  | "overview"
-  | "triage_inbox"
-  | "docs_rules"
-  | "roadmap"
-  | "cycles"
-  | "kanban"
-  | "gantt"
-  | "pr_reviews"
-  | "releases"
-  | "recaps"
-  | "board"
-  | "members"
-  | "settings";
+export type { CockpitSection };
 type DeliverySubTab = "cycles" | "roadmap" | "kanban" | "gantt" | "triage" | "releases";
 type BoardViewMode = "board" | "list";
 type BoardFilter = "all" | "blocked" | "has_pr";
@@ -522,11 +519,16 @@ export function CockpitPage() {
   const gt = useGT();
   const locale = useLocale();
   const resolveMessage = useMessages();
+  const search = useSearch({ from: "/_chat/cockpit" });
+  const navigate = useNavigate();
+  const router = useRouter();
+  const navigateToMainApp = useNavigateToMainApp();
+  const mainSidebar = useSidebar();
+  const isXlViewport = useMediaQuery("xl");
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const localProjects = useProjects();
   const handleNewThread = useNewThreadHandler();
-  const [activeSection, setActiveSection] = useState<CockpitSection>("overview");
-  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [railCollapsedOverride, setRailCollapsedOverride] = useState<boolean | null>(null);
   const [setupInitialSection, setSetupInitialSection] = useState<SetupSection>("overview");
   const [setupSectionVersion, setSetupSectionVersion] = useState(0);
   const [chosenIntakeLocalProjectKey, setChosenIntakeLocalProjectKey] = useState("");
@@ -577,7 +579,6 @@ export function CockpitPage() {
   const [pendingMentionHandle, setPendingMentionHandle] = useState<string | null>(null);
   const [pendingFilterHandle, setPendingFilterHandle] = useState<string | null>(null);
   const [liveRefreshCount, setLiveRefreshCount] = useState(0);
-  const [selectedWorkItemId, setSelectedWorkItemId] = useState<string | null>(null);
   const [selectedChangeRequestId, setSelectedChangeRequestId] = useState<string | null>(null);
   const [fallbackChangeRequest, setFallbackChangeRequest] = useState<ChangeRequestAudit | null>(
     null,
@@ -617,28 +618,36 @@ export function CockpitPage() {
     reportFailure: false,
   });
 
-  const loadCockpitData = async (envId: EnvironmentId, workspaceId: string, projectId: string) => {
-    if (!workspaceId) return;
-    setLoadingData(true);
-    setErrorMessage(null);
+  const applyCockpitResponses = async (params: {
+    readonly envId: EnvironmentId;
+    readonly workspaceId: string;
+    readonly projectId: string;
+    readonly overviewRes: Awaited<ReturnType<typeof fetchOverview>>;
+    readonly queueRes: Awaited<ReturnType<typeof fetchReviewQueue>>;
+    readonly digestsRes: Awaited<ReturnType<typeof fetchDigests>>;
+    readonly membersRes: Awaited<ReturnType<typeof fetchMembers>>;
+    readonly isCancelled?: () => boolean;
+  }) => {
+    const { envId, workspaceId, projectId, overviewRes, queueRes, digestsRes, membersRes } = params;
+    if (params.isCancelled?.()) return;
 
-    const [overviewRes, queueRes, digestsRes, membersRes] = await Promise.all([
-      fetchOverview({
-        environmentId: envId,
-        input: { workspaceId, projectId: projectId || null },
-      }),
-      fetchReviewQueue({ environmentId: envId, input: { workspaceId } }),
-      fetchDigests({ environmentId: envId, input: { workspaceId } }),
-      fetchMembers({ environmentId: envId, input: { workspaceId } }),
-    ]);
+    let resolvedProjectId = projectId;
+    let nextOverview: CockpitOverview | undefined;
+    let nextBoardMessageCount: number | undefined;
 
     if (overviewRes._tag === "Success") {
+      nextOverview = overviewRes.value;
       setOverview(overviewRes.value);
-      const resolvedProjectId =
-        projectId || overviewRes.value.project?.id || overviewRes.value.projects[0]?.id || "";
-      if (resolvedProjectId && resolvedProjectId !== projectId) {
-        setSelectedProjectId(resolvedProjectId);
-      }
+      const matchedRequestedProject =
+        projectId && overviewRes.value.projects.some((proj) => proj.id === projectId)
+          ? projectId
+          : "";
+      resolvedProjectId =
+        matchedRequestedProject ||
+        overviewRes.value.project?.id ||
+        overviewRes.value.projects[0]?.id ||
+        "";
+      setSelectedProjectId(resolvedProjectId);
 
       const [boardRes, memRes, releasesRes] = await Promise.all([
         fetchBoardMessages({
@@ -663,8 +672,11 @@ export function CockpitPage() {
           : Promise.resolve(null),
       ]);
 
+      if (params.isCancelled?.()) return;
+
       if (boardRes._tag === "Success") {
         setBoardMessages(boardRes.value.messages);
+        nextBoardMessageCount = boardRes.value.messages.length;
       }
       if (memRes) {
         if (memRes._tag === "Success") {
@@ -692,13 +704,17 @@ export function CockpitPage() {
           limit: 200,
         },
       });
+      if (params.isCancelled?.()) return;
       if (boardRes._tag === "Success") {
         setBoardMessages(boardRes.value.messages);
+        nextBoardMessageCount = boardRes.value.messages.length;
       }
     }
 
+    let nextReviewItems: ReadonlyArray<ChangeRequestAudit> | undefined;
     if (queueRes._tag === "Success") {
       setReviewQueue(queueRes.value);
+      nextReviewItems = queueRes.value.items;
     }
     if (digestsRes._tag === "Success") {
       setDigests(digestsRes.value);
@@ -706,6 +722,38 @@ export function CockpitPage() {
     if (membersRes._tag === "Success") {
       setMembers(membersRes.value.members);
     }
+
+    useCockpitBridgeStore.getState().setSnapshot({
+      selectedWorkspaceId: workspaceId,
+      selectedProjectId: resolvedProjectId,
+      ...(nextOverview !== undefined ? { overview: nextOverview } : {}),
+      ...(nextReviewItems !== undefined ? { reviewItems: nextReviewItems } : {}),
+      ...(nextBoardMessageCount !== undefined ? { boardMessageCount: nextBoardMessageCount } : {}),
+    });
+  };
+
+  const loadCockpitData = async (envId: EnvironmentId, workspaceId: string, projectId: string) => {
+    if (!workspaceId) return;
+    setLoadingData(true);
+    setErrorMessage(null);
+    const [overviewRes, queueRes, digestsRes, membersRes] = await Promise.all([
+      fetchOverview({
+        environmentId: envId,
+        input: { workspaceId, projectId: projectId || null },
+      }),
+      fetchReviewQueue({ environmentId: envId, input: { workspaceId } }),
+      fetchDigests({ environmentId: envId, input: { workspaceId } }),
+      fetchMembers({ environmentId: envId, input: { workspaceId } }),
+    ]);
+    await applyCockpitResponses({
+      envId,
+      workspaceId,
+      projectId,
+      overviewRes,
+      queueRes,
+      digestsRes,
+      membersRes,
+    });
     setLoadingData(false);
   };
 
@@ -741,10 +789,23 @@ export function CockpitPage() {
         setStatus(res.value);
         const firstWorkspaceId = res.value.me?.workspaces[0]?.id ?? "";
         setSelectedWorkspaceId(firstWorkspaceId);
-        if (res.value.connected && firstWorkspaceId) {
-          void loadCockpitData(envId, firstWorkspaceId, "");
-        } else if (res.value.connected && !firstWorkspaceId) {
-          setActiveSection("settings");
+        if (!res.value.connected) {
+          useCockpitBridgeStore.getState().resetConnection();
+          useCockpitBridgeStore.getState().setSnapshot({ status: res.value });
+        } else {
+          useCockpitBridgeStore.getState().setSnapshot({
+            status: res.value,
+            selectedWorkspaceId: firstWorkspaceId,
+          });
+          if (firstWorkspaceId) {
+            void loadCockpitData(envId, firstWorkspaceId, search.projectId ?? "");
+          } else {
+            void navigate({
+              to: "/cockpit",
+              search: buildCockpitSearch({ section: "settings" }),
+              replace: true,
+            });
+          }
         }
       } else {
         setErrorMessage(formatCockpitCommandError(res, gt("Failed to inspect Team Hub status.")));
@@ -761,6 +822,53 @@ export function CockpitPage() {
       cancelled = true;
     };
   }, [primaryEnvironmentId]);
+
+  const syncUrlProjectSelection = useEffectEvent(
+    (requestedProjectId: string, isCancelled: () => boolean) => {
+      if (!primaryEnvironmentId || !selectedWorkspaceId) return;
+      if (!overview?.projects.some((proj) => proj.id === requestedProjectId)) return;
+      if (requestedProjectId === selectedProjectId) return;
+      const envId = primaryEnvironmentId;
+      const workspaceId = selectedWorkspaceId;
+      void Promise.all([
+        fetchOverview({
+          environmentId: envId,
+          input: { workspaceId, projectId: requestedProjectId },
+        }),
+        fetchReviewQueue({ environmentId: envId, input: { workspaceId } }),
+        fetchDigests({ environmentId: envId, input: { workspaceId } }),
+        fetchMembers({ environmentId: envId, input: { workspaceId } }),
+      ]).then(([overviewRes, queueRes, digestsRes, membersRes]) => {
+        if (isCancelled()) return;
+        setBoardFilter("all");
+        setBoardSearch("");
+        setBoardAssigneeFilter("all");
+        setBoardPriorityFilter("all");
+        setBoardCycleFilter("all");
+        setBoardMilestoneFilter("all");
+        void applyCockpitResponses({
+          envId,
+          workspaceId,
+          projectId: requestedProjectId,
+          overviewRes,
+          queueRes,
+          digestsRes,
+          membersRes,
+          isCancelled,
+        });
+      });
+    },
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reload active Team Hub project data when the URL projectId query parameter changes to another existing project.
+  useEffect(() => {
+    if (!search.projectId) return;
+    let cancelled = false;
+    syncUrlProjectSelection(search.projectId, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [search.projectId]);
 
   const openCreateDialog = (opts?: {
     readonly stageId?: string | null;
@@ -800,7 +908,12 @@ export function CockpitPage() {
     const connectedNow = Boolean(
       primaryEnvironmentId && statusLoadedForEnv === primaryEnvironmentId && status?.connected,
     );
-    if (!connectedNow || !selectedProjectId || createDialogOpen || selectedWorkItemId !== null) {
+    if (
+      !connectedNow ||
+      !selectedProjectId ||
+      createDialogOpen ||
+      search.workItemId !== undefined
+    ) {
       return;
     }
     const target = event.target;
@@ -834,6 +947,42 @@ export function CockpitPage() {
     };
   }, []);
 
+  const activeSection: CockpitSection = parseCockpitSection(search.section) ?? "overview";
+  const activeWorkItemId = search.workItemId ?? null;
+  const defaultRailCollapsed = mainSidebar.open && !isXlViewport;
+  const railCollapsed = railCollapsedOverride ?? defaultRailCollapsed;
+
+  const updateCockpitSearch = (next: CockpitRouteSearch, replace = true) => {
+    if (router.state.location.pathname !== "/cockpit") return;
+    void navigate({
+      to: "/cockpit",
+      search: buildCockpitSearch(next),
+      replace,
+    });
+  };
+
+  const navigateSection = (
+    nextSection: CockpitSection,
+    options?: { readonly projectId?: string | null; readonly workItemId?: string | null },
+  ) => {
+    const targetProjectId =
+      options?.projectId !== undefined ? options.projectId : selectedProjectId || search.projectId;
+    updateCockpitSearch({
+      section: nextSection,
+      ...(targetProjectId ? { projectId: targetProjectId } : {}),
+      ...(options?.workItemId ? { workItemId: options.workItemId } : {}),
+    });
+  };
+
+  const handleOpenWorkItem = (workItemId: string) => {
+    navigateSection(activeSection, { workItemId });
+  };
+
+  const handleCloseWorkItem = () => {
+    if (search.workItemId === undefined) return;
+    navigateSection(activeSection, { workItemId: null });
+  };
+
   const loadingStatus =
     primaryEnvironmentId !== null && statusLoadedForEnv !== primaryEnvironmentId;
 
@@ -865,18 +1014,29 @@ export function CockpitPage() {
     setPendingFilterHandle(null);
     handleResetDeliveryFilters();
     handleCloseChangeRequest();
+    useCockpitBridgeStore.getState().setSnapshot({
+      status: nextStatus,
+      selectedWorkspaceId: firstWorkspaceId,
+      selectedProjectId: "",
+    });
     if (primaryEnvironmentId && nextStatus.connected && firstWorkspaceId) {
-      setActiveSection("overview");
-      void loadCockpitData(primaryEnvironmentId, firstWorkspaceId, "");
+      navigateSection(
+        parseCockpitSection(search.section) ?? "overview",
+        search.workItemId ? { workItemId: search.workItemId } : undefined,
+      );
+      void loadCockpitData(primaryEnvironmentId, firstWorkspaceId, search.projectId ?? "");
     } else if (nextStatus.connected && !firstWorkspaceId) {
-      setActiveSection("settings");
+      navigateSection("settings");
     }
   };
 
   const handleDisconnect = async () => {
     if (!primaryEnvironmentId) return;
     await disconnectHub({ environmentId: primaryEnvironmentId, input: {} });
+    useCockpitBridgeStore.getState().resetConnection();
     setStatus({ connected: false, hubUrl: status?.hubUrl ?? null, me: null });
+    setSelectedWorkspaceId("");
+    setSelectedProjectId("");
     setOverview(null);
     setReviewQueue(null);
     setDigests(null);
@@ -888,6 +1048,7 @@ export function CockpitPage() {
     setPendingFilterHandle(null);
     handleResetDeliveryFilters();
     handleCloseChangeRequest();
+    updateCockpitSearch({});
   };
 
   const handleAdvanceWorkItemStage = async (card: CockpitWorkItemCard, nextStageId: string) => {
@@ -1038,6 +1199,9 @@ export function CockpitPage() {
             repoFullName: overview?.repos[0]?.repoFullName ?? null,
             locale,
           });
+          useCockpitBridgeStore
+            .getState()
+            .setPendingThreadWorkItem(createdWorkItem.id, createdWorkItem.code);
           await handleNewThread(
             scopeProjectRef(targetLocalProject.environmentId, targetLocalProject.id),
             { prompt },
@@ -1048,7 +1212,7 @@ export function CockpitPage() {
           title: gt("Work item created. Add a local repository to launch AI PRD threads."),
           type: "info",
         });
-        setSelectedWorkItemId(createdWorkItem.id);
+        handleOpenWorkItem(createdWorkItem.id);
         return;
       }
 
@@ -1169,7 +1333,7 @@ export function CockpitPage() {
   }) => {
     setPendingMentionHandle(opts?.mentionHandle ?? null);
     setPendingFilterHandle(opts?.filterHandle ?? null);
-    setActiveSection("board");
+    navigateSection("board");
   };
 
   const handleMentionMember = (handle: string) => {
@@ -1186,11 +1350,11 @@ export function CockpitPage() {
   };
 
   const handleNavigateSection = (section: CockpitSection) => {
-    setActiveSection(section);
+    navigateSection(section);
   };
 
   const handleNavigateDelivery = (subView: DeliverySubTab) => {
-    setActiveSection(subView === "triage" ? "pr_reviews" : subView);
+    navigateSection(subView === "triage" ? "pr_reviews" : subView);
   };
 
   const handleRefreshCockpit = () => {
@@ -1381,7 +1545,7 @@ export function CockpitPage() {
         title: gt("Add a local repository in the sidebar to launch AI PRD threads."),
         type: "info",
       });
-      setSelectedWorkItemId(card.workItem.id);
+      handleOpenWorkItem(card.workItem.id);
       return;
     }
     const prompt = buildPrdGenerationPrompt({
@@ -1391,6 +1555,7 @@ export function CockpitPage() {
       repoFullName: overview?.repos[0]?.repoFullName ?? null,
       locale,
     });
+    useCockpitBridgeStore.getState().setPendingThreadWorkItem(card.workItem.id, card.workItem.code);
     void handleNewThread(scopeProjectRef(targetLocalProject.environmentId, targetLocalProject.id), {
       prompt,
     });
@@ -1413,6 +1578,7 @@ export function CockpitPage() {
       repoFullName: overview?.repos[0]?.repoFullName ?? null,
       locale,
     });
+    useCockpitBridgeStore.getState().setPendingThreadWorkItem(null);
     void handleNewThread(scopeProjectRef(targetLocalProject.environmentId, targetLocalProject.id), {
       prompt,
     });
@@ -1597,7 +1763,30 @@ export function CockpitPage() {
         className="border-b border-border/50 bg-background"
         electron={isElectron}
       >
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="shrink-0 [-webkit-app-region:no-drag]">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    aria-label={gt("Back to Code")}
+                    size="compact"
+                    variant="ghost-muted"
+                    onClick={() => void navigateToMainApp()}
+                  />
+                }
+              >
+                <ArrowLeftIcon />
+                <span className="hidden sm:inline">
+                  <T>Back to Code</T>
+                </span>
+              </TooltipTrigger>
+              <TooltipPopup>{gt("Back to Code")}</TooltipPopup>
+            </Tooltip>
+          </div>
+
+          <span aria-hidden className="hidden h-4 w-px shrink-0 bg-border/60 sm:block" />
+
           {isConnected ? (
             <div className="hidden [-webkit-app-region:no-drag] md:inline-flex">
               <Tooltip>
@@ -1613,7 +1802,7 @@ export function CockpitPage() {
                       data-pressed={!railCollapsed ? "" : undefined}
                       size="icon-xs"
                       variant="ghost-muted"
-                      onClick={() => setRailCollapsed((prev) => !prev)}
+                      onClick={() => setRailCollapsedOverride(!railCollapsed)}
                     />
                   }
                 >
@@ -1639,7 +1828,7 @@ export function CockpitPage() {
           {isConnected && status?.me ? (
             <div className="flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]">
               {status.me.workspaces.length > 0 ? (
-                <div className="max-w-44">
+                <div className="max-w-36 xl:max-w-44">
                   <Select
                     value={selectedWorkspaceId}
                     onValueChange={(nextWs) => {
@@ -1653,6 +1842,7 @@ export function CockpitPage() {
                       setPendingFilterHandle(null);
                       handleResetDeliveryFilters();
                       handleCloseChangeRequest();
+                      navigateSection(activeSection, { projectId: null });
                       if (primaryEnvironmentId) {
                         void loadCockpitData(primaryEnvironmentId, nextWs, "");
                       }
@@ -1673,7 +1863,7 @@ export function CockpitPage() {
               ) : null}
 
               {overview && overview.projects.length > 0 ? (
-                <div className="max-w-52">
+                <div className="max-w-40 xl:max-w-52">
                   <Select
                     value={selectedProjectId}
                     onValueChange={(nextProj) => {
@@ -1681,6 +1871,7 @@ export function CockpitPage() {
                       setSelectedProjectId(nextProj);
                       setReleases([]);
                       handleResetDeliveryFilters();
+                      navigateSection(activeSection, { projectId: nextProj });
                       if (primaryEnvironmentId) {
                         void loadCockpitData(primaryEnvironmentId, selectedWorkspaceId, nextProj);
                       }
@@ -1718,7 +1909,7 @@ export function CockpitPage() {
                     tone="error"
                     value={overview.metrics.blockedWorkItems}
                     onClick={() => {
-                      setActiveSection("kanban");
+                      navigateSection("kanban");
                       setBoardFilter("blocked");
                       setBoardSearch("");
                       setBoardAssigneeFilter("all");
@@ -1735,7 +1926,7 @@ export function CockpitPage() {
                     tone="error"
                     value={overview.metrics.botBlockedChangeRequests}
                     onClick={() => {
-                      setActiveSection("pr_reviews");
+                      navigateSection("pr_reviews");
                       setTriageFilter("blocked");
                     }}
                   />
@@ -1766,7 +1957,7 @@ export function CockpitPage() {
               title={gt("Workspace Setup")}
               variant="ghost-muted"
               onClick={() =>
-                setActiveSection(activeSection === "settings" ? "overview" : "settings")
+                navigateSection(activeSection === "settings" ? "overview" : "settings")
               }
             >
               <SlidersHorizontalIcon />
@@ -1793,7 +1984,7 @@ export function CockpitPage() {
               onValueChange={(value) => {
                 if (!value) return;
                 const matched = allNavItems.find((item) => item.id === value);
-                if (matched) setActiveSection(matched.id);
+                if (matched) navigateSection(matched.id);
               }}
             >
               <SelectTrigger aria-label={gt("Team Cockpit views")} size="compact">
@@ -1847,13 +2038,78 @@ export function CockpitPage() {
         </div>
       ) : null}
 
+      {isConnected && railCollapsed ? (
+        <div className="hidden shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-card/25 px-4 py-1.5 md:flex">
+          <nav
+            aria-label={gt("Team Cockpit navigation")}
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+          >
+            {allNavItems.map((item) => {
+              const isActive = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    isActive
+                      ? "bg-accent/75 font-medium text-foreground shadow-2xs ring-1 ring-inset ring-border/60"
+                      : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+                  )}
+                  type="button"
+                  onClick={() => navigateSection(item.id)}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "inline-flex shrink-0 items-center [&_svg]:size-3.5",
+                      isActive ? "text-foreground" : "text-muted-foreground/80",
+                    )}
+                  >
+                    {item.icon}
+                  </span>
+                  <span>{item.label}</span>
+                  {item.dotTone ? <CockpitStatusDot tone={item.dotTone} /> : null}
+                  {item.badge !== undefined ? (
+                    <span
+                      className={cn(
+                        "inline-flex min-w-4 items-center justify-center rounded px-1 py-0.5 font-mono text-2xs tabular-nums",
+                        item.badgeEmphasis === "error"
+                          ? "bg-destructive/12 font-medium text-destructive"
+                          : item.badgeEmphasis === "primary"
+                            ? "bg-primary/12 font-medium text-primary"
+                            : item.badgeEmphasis === "success"
+                              ? "bg-success/12 font-medium text-success-foreground"
+                              : isActive
+                                ? "bg-background/80 text-foreground"
+                                : "text-muted-foreground/80",
+                      )}
+                    >
+                      {item.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+          {selectedProjectId ? (
+            <div className="shrink-0">
+              <Button size="xs" variant="default" onClick={() => openCreateDialog()}>
+                <PlusIcon />
+                <T>New Item</T>
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {isConnected && !railCollapsed ? (
           <aside
             aria-label={gt("Team Cockpit navigation")}
-            className="hidden w-56 shrink-0 flex-col overflow-y-auto border-r border-border/50 bg-card/25 md:flex"
+            className="hidden w-48 shrink-0 flex-col overflow-y-auto border-r border-border/50 bg-card/25 md:flex"
           >
-            <div className="border-b border-border/45 p-3">
+            <div className="border-b border-border/45 p-2.5">
               <Button
                 className="w-full"
                 disabled={!selectedProjectId}
@@ -1873,7 +2129,7 @@ export function CockpitPage() {
               </Button>
             </div>
 
-            <nav className="flex-1 space-y-4 px-2.5 py-3">
+            <nav className="flex-1 space-y-4 px-2 py-3">
               {navGroups.map((group) => (
                 <div key={group.id} className="space-y-0.5">
                   <div className="px-2 pb-1 text-2xs font-medium tracking-wider text-muted-foreground/75 uppercase">
@@ -1886,13 +2142,13 @@ export function CockpitPage() {
                         key={item.id}
                         aria-current={isActive ? "page" : undefined}
                         className={cn(
-                          "group relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          "group relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                           isActive
                             ? "bg-accent/70 font-medium text-foreground"
                             : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
                         )}
                         type="button"
-                        onClick={() => setActiveSection(item.id)}
+                        onClick={() => navigateSection(item.id)}
                       >
                         {isActive ? (
                           <span
@@ -2007,11 +2263,11 @@ export function CockpitPage() {
                   roster={roster}
                   onNavigateBoard={handleNavigateBoard}
                   onNavigateDelivery={handleNavigateDelivery}
-                  onNavigateMembers={() => setActiveSection("members")}
+                  onNavigateMembers={() => navigateSection("members")}
                   onNavigateSection={handleNavigateSection}
                   onOpenChangeRequest={handleOpenChangeRequest}
                   {...(selectedProjectId ? { onOpenIntake: () => openCreateDialog() } : {})}
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onOpenWorkItem={handleOpenWorkItem}
                 />
               ) : null}
 
@@ -2026,7 +2282,7 @@ export function CockpitPage() {
                   onLaunchPrdForItem={handleLaunchPrdForItem}
                   onOpenChangeRequest={handleOpenChangeRequestById}
                   onOpenIntake={() => openCreateDialog()}
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onOpenWorkItem={handleOpenWorkItem}
                   onRefresh={handleRefreshCockpit}
                 />
               ) : null}
@@ -2039,7 +2295,7 @@ export function CockpitPage() {
                   onOpenPromptSettings={() => {
                     setSetupInitialSection("prompts");
                     setSetupSectionVersion((v) => v + 1);
-                    setActiveSection("settings");
+                    navigateSection("settings");
                   }}
                   onRefresh={handleRefreshCockpit}
                 />
@@ -2055,7 +2311,7 @@ export function CockpitPage() {
                   onOpenIntakeForMilestone={(milestoneId, horizon) =>
                     openCreateDialog({ milestoneId, horizon })
                   }
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onOpenWorkItem={handleOpenWorkItem}
                   onRefresh={handleRefreshCockpit}
                 />
               ) : null}
@@ -2073,7 +2329,7 @@ export function CockpitPage() {
                       ...(cycleId ? { horizon: "now" as const } : {}),
                     })
                   }
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onOpenWorkItem={handleOpenWorkItem}
                   onRefresh={handleRefreshCockpit}
                 />
               ) : null}
@@ -2462,7 +2718,7 @@ export function CockpitPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => setActiveSection("settings")}
+                              onClick={() => navigateSection("settings")}
                             >
                               <SlidersHorizontalIcon />
                               <T>Open Setup</T>
@@ -2612,7 +2868,7 @@ export function CockpitPage() {
                                           void handleApproveGate(card.workItem.id, gateKey)
                                         }
                                         onOpenChangeRequest={handleOpenChangeRequest}
-                                        onOpenDetail={() => setSelectedWorkItemId(card.workItem.id)}
+                                        onOpenDetail={() => handleOpenWorkItem(card.workItem.id)}
                                       />
                                     ))}
                                     {stageCards.length === 0 ? (
@@ -2696,9 +2952,7 @@ export function CockpitPage() {
                                             void handleApproveGate(card.workItem.id, gateKey)
                                           }
                                           onOpenChangeRequest={handleOpenChangeRequest}
-                                          onOpenDetail={() =>
-                                            setSelectedWorkItemId(card.workItem.id)
-                                          }
+                                          onOpenDetail={() => handleOpenWorkItem(card.workItem.id)}
                                         />
                                       ))}
                                     </CockpitSurface>
@@ -2754,7 +3008,7 @@ export function CockpitPage() {
                         roster={roster}
                         stages={stages}
                         {...(selectedProjectId ? { onCreateItem: () => openCreateDialog() } : {})}
-                        onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                        onOpenWorkItem={handleOpenWorkItem}
                         onUpdateSchedule={handleUpdateSchedule}
                       />
                     )
@@ -2769,7 +3023,7 @@ export function CockpitPage() {
                   reviewQueue={reviewQueue}
                   selectedChangeRequestId={selectedChangeRequestId}
                   onFilterChange={setTriageFilter}
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onOpenWorkItem={handleOpenWorkItem}
                   onSelectChangeRequest={handleOpenChangeRequest}
                 />
               ) : null}
@@ -2781,7 +3035,7 @@ export function CockpitPage() {
                   refreshSignal={liveRefreshCount}
                   repos={overview?.repos ?? []}
                   selectedProjectId={selectedProjectId}
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onOpenWorkItem={handleOpenWorkItem}
                 />
               ) : null}
 
@@ -2801,7 +3055,7 @@ export function CockpitPage() {
                   onAddDirective={handleAddDirective}
                   onGenerateDigest={() => void handleGenerateDigest()}
                   onLaunchAiRecap={handleLaunchLandingRecapThread}
-                  onOpenDocsRules={() => setActiveSection("docs_rules")}
+                  onOpenDocsRules={() => navigateSection("docs_rules")}
                   onRefresh={handleRefreshCockpit}
                   onShareToBoard={(body) => handlePostBoardMessage({ body })}
                   onToggleDirective={handleToggleDirective}
@@ -2819,7 +3073,7 @@ export function CockpitPage() {
                   roster={roster}
                   onConsumeInitialDraft={handleConsumeInitialDraft}
                   onOpenChangeRequest={handleOpenChangeRequest}
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onOpenWorkItem={handleOpenWorkItem}
                   onPostMessage={handlePostBoardMessage}
                 />
               ) : null}
@@ -2829,7 +3083,7 @@ export function CockpitPage() {
                   roster={roster}
                   onFilterBoardByMember={handleFilterBoardByMember}
                   onMentionMember={handleMentionMember}
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onOpenWorkItem={handleOpenWorkItem}
                 />
               ) : null}
 
@@ -2843,7 +3097,7 @@ export function CockpitPage() {
                     <Button
                       size="xs"
                       variant="ghost-muted"
-                      onClick={() => setActiveSection("overview")}
+                      onClick={() => navigateSection("overview")}
                     >
                       <ArrowLeftIcon />
                       <T>Back to Overview</T>
@@ -2871,6 +3125,11 @@ export function CockpitPage() {
                             const projId = nextProjId ?? selectedProjectId;
                             if (wsId) setSelectedWorkspaceId(wsId);
                             if (nextProjId !== undefined) setSelectedProjectId(projId);
+                            useCockpitBridgeStore.getState().setSnapshot({
+                              status: statusRes.value,
+                              ...(wsId ? { selectedWorkspaceId: wsId } : {}),
+                              ...(nextProjId !== undefined ? { selectedProjectId: projId } : {}),
+                            });
                             if (wsId) {
                               void loadCockpitData(primaryEnvironmentId, wsId, projId);
                             }
@@ -2895,7 +3154,7 @@ export function CockpitPage() {
             repos={overview?.repos ?? []}
             onClose={handleCloseChangeRequest}
             onLinkChangeRequest={(crId, wiId) => void handleLinkChangeRequest(crId, wiId)}
-            onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+            onOpenWorkItem={handleOpenWorkItem}
           />
         ) : null}
       </div>
@@ -3447,7 +3706,7 @@ export function CockpitPage() {
                     variant="ghost-muted"
                     onClick={() => {
                       setCreateDialogOpen(false);
-                      setActiveSection("docs_rules");
+                      navigateSection("docs_rules");
                     }}
                   >
                     <BookOpenIcon />
@@ -3535,14 +3794,14 @@ export function CockpitPage() {
           repos={overview?.repos ?? []}
           roster={roster}
           stages={stages}
-          workItemId={selectedWorkItemId}
-          onClose={() => setSelectedWorkItemId(null)}
+          workItemId={isConnected ? activeWorkItemId : null}
+          onClose={handleCloseWorkItem}
           onOpenChangeRequest={handleOpenChangeRequest}
-          onOpenDocsRules={() => setActiveSection("docs_rules")}
+          onOpenDocsRules={() => navigateSection("docs_rules")}
           onOpenPromptSettings={() => {
             setSetupInitialSection("prompts");
             setSetupSectionVersion((v) => v + 1);
-            setActiveSection("settings");
+            navigateSection("settings");
           }}
           onUpdated={handleRefreshCockpit}
         />

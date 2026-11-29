@@ -63,20 +63,27 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BookOpenIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
+  CompassIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  InboxIcon,
+  KanbanIcon,
+  MapIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
+  RepeatIcon,
   RotateCcwIcon,
+  ScrollTextIcon,
   SettingsIcon,
   MonitorIcon,
   PinIcon,
@@ -85,8 +92,10 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
+import { isWorkItemDoneStage } from "@u3code/hub-contracts";
 import { openThreadFind } from "./chat/threadFindStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -129,6 +138,11 @@ import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import {
+  buildCockpitSearch,
+  useCockpitBridgeStore,
+  type CockpitSection,
+} from "~/state/cockpitBridgeStore";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -510,6 +524,8 @@ function OpenCommandPaletteDialog(props: {
     reportFailure: false,
   });
   const { environments } = useEnvironments();
+  const cockpitStatus = useCockpitBridgeStore((state) => state.status);
+  const cockpitOverview = useCockpitBridgeStore((state) => state.overview);
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
@@ -1810,6 +1826,127 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/usage" });
     },
   });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:cockpit",
+    searchTerms: [
+      "cockpit",
+      "team cockpit",
+      "team hub",
+      "team space",
+      "delivery",
+      "project management",
+    ],
+    title: gt("Open Team Cockpit"),
+    icon: <CompassIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/cockpit", search: buildCockpitSearch({}) });
+    },
+  });
+
+  const cockpitSectionEntries: ReadonlyArray<{
+    readonly section: CockpitSection;
+    readonly title: string;
+    readonly searchTerms: ReadonlyArray<string>;
+    readonly icon: ReactNode;
+  }> = [
+    {
+      section: "triage_inbox",
+      title: gt("Team Cockpit: Triage Inbox"),
+      searchTerms: ["cockpit", "triage", "inbox", "intake", "team hub"],
+      icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+    },
+    {
+      section: "docs_rules",
+      title: gt("Team Cockpit: Design Rules & Docs"),
+      searchTerms: ["cockpit", "design rules", "docs", "standards", "prd", "ui rules", "team hub"],
+      icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+    },
+    {
+      section: "roadmap",
+      title: gt("Team Cockpit: Product Roadmap"),
+      searchTerms: ["cockpit", "roadmap", "milestones", "now", "next", "later", "team hub"],
+      icon: <MapIcon className={ITEM_ICON_CLASS} />,
+    },
+    {
+      section: "cycles",
+      title: gt("Team Cockpit: Agile Cycles"),
+      searchTerms: ["cockpit", "cycles", "sprint", "agile", "velocity", "team hub"],
+      icon: <RepeatIcon className={ITEM_ICON_CLASS} />,
+    },
+    {
+      section: "kanban",
+      title: gt("Team Cockpit: Kanban Board"),
+      searchTerms: ["cockpit", "kanban", "board", "work items", "tasks", "team hub"],
+      icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
+    },
+    {
+      section: "recaps",
+      title: gt("Team Cockpit: Landing Recaps"),
+      searchTerms: [
+        "cockpit",
+        "recaps",
+        "landing recaps",
+        "project updates",
+        "retrospective",
+        "team hub",
+      ],
+      icon: <ScrollTextIcon className={ITEM_ICON_CLASS} />,
+    },
+    {
+      section: "board",
+      title: gt("Team Cockpit: Team Board"),
+      searchTerms: ["cockpit", "team board", "messages", "updates", "collaboration", "team hub"],
+      icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+    },
+  ];
+
+  for (const entry of cockpitSectionEntries) {
+    actionItems.push({
+      kind: "action",
+      value: `action:cockpit:${entry.section}`,
+      searchTerms: entry.searchTerms,
+      title: entry.title,
+      icon: entry.icon,
+      run: async () => {
+        await navigate({
+          to: "/cockpit",
+          search: buildCockpitSearch({ section: entry.section }),
+        });
+      },
+    });
+  }
+
+  if (cockpitStatus?.connected && cockpitOverview && cockpitOverview.cards.length > 0) {
+    const cockpitStages = cockpitOverview.project?.workflowConfig.stages ?? [];
+    const activeCockpitCards = cockpitOverview.cards
+      .filter((card) => !isWorkItemDoneStage(card.workItem.stage))
+      .slice(0, 15);
+    for (const card of activeCockpitCards) {
+      const stageLabel =
+        cockpitStages.find((stage) => stage.id === card.workItem.stage)?.label ??
+        card.workItem.stage;
+      actionItems.push({
+        kind: "action",
+        value: `action:cockpit-work-item:${card.workItem.id}`,
+        searchTerms: [card.workItem.code, card.workItem.title, "cockpit", "task", "work item"],
+        title: `${card.workItem.code} · ${card.workItem.title}`,
+        description: `${stageLabel} · ${card.workItem.priority.toUpperCase()}`,
+        icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await navigate({
+            to: "/cockpit",
+            search: buildCockpitSearch({
+              section: "kanban",
+              workItemId: card.workItem.id,
+              ...(card.workItem.projectId ? { projectId: card.workItem.projectId } : {}),
+            }),
+          });
+        },
+      });
+    }
+  }
 
   for (const direction of [1, -1] as const) {
     const title =
