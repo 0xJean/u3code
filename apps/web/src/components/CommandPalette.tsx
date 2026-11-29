@@ -1845,6 +1845,29 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
+  actionItems.push({
+    kind: "action",
+    value: "action:cockpit-insights",
+    searchTerms: [
+      "cockpit",
+      "insights",
+      "charts",
+      "dashboard",
+      "metrics",
+      "analytics",
+      "velocity",
+      "health",
+    ],
+    title: gt("Team Cockpit: Data Insights"),
+    icon: <ChartNoAxesColumnIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({
+        to: "/cockpit",
+        search: buildCockpitSearch({ section: "insights" }),
+      });
+    },
+  });
+
   const cockpitSectionEntries: ReadonlyArray<{
     readonly section: CockpitSection;
     readonly title: string;

@@ -1,16 +1,19 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
+  computeCockpitInsights,
   isWorkItemDoneStage,
   readWorkItemLifecycle,
   selectInjectedStandards,
   type CockpitWorkItemCard,
+  type DeliveryHealthGrade,
 } from "@u3code/hub-contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT, useLocale } from "gt-react";
 import {
   BookOpenIcon,
+  ChartNoAxesColumnIcon,
   ChevronDownIcon,
   CompassIcon,
   InboxIcon,
@@ -38,6 +41,7 @@ import { teamHubEnvironment } from "~/state/teamHub";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { CockpitPriorityDot, CockpitStatusDot } from "../cockpit/CockpitPrimitives";
 import { buildWorkItemThreadPrompt, pickMatchingWorkspaceProject } from "../cockpit/workItemPrompt";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebar } from "../ui/sidebar";
@@ -95,7 +99,22 @@ interface QuickAccessItem {
   readonly label: string;
   readonly icon: ReactNode;
   readonly badge?: number | string | undefined;
-  readonly emphasis?: "primary" | "success" | undefined;
+  readonly emphasis?: "primary" | "success" | "warning" | "error" | undefined;
+}
+
+function insightsScoreEmphasis(
+  grade: DeliveryHealthGrade,
+): "primary" | "success" | "warning" | "error" {
+  switch (grade) {
+    case "excellent":
+      return "success";
+    case "healthy":
+      return "primary";
+    case "watch":
+      return "warning";
+    case "critical":
+      return "error";
+  }
 }
 
 export const SidebarTeamHubSection = memo(function SidebarTeamHubSection() {
@@ -305,6 +324,20 @@ export const SidebarTeamHubSection = memo(function SidebarTeamHubSection() {
     "landing_recap",
   ).length;
   const publishedUpdatesCount = activeProject?.workflowConfig.projectUpdates?.length ?? 0;
+  const insightsSummary =
+    activeProject && allCards.length > 0
+      ? computeCockpitInsights({
+          project: activeProject,
+          cards: allCards,
+          reviewItems,
+        })
+      : null;
+  const blockingPrCount = reviewItems.filter(
+    (cr) =>
+      cr.triageBucket === "bot_blocked" ||
+      cr.triageBucket === "ci_blocked" ||
+      cr.automatedReview.status === "blocking",
+  ).length;
 
   const focusCards = selectFocusWorkItemCards({
     activeCards,
@@ -317,6 +350,14 @@ export const SidebarTeamHubSection = memo(function SidebarTeamHubSection() {
       section: "overview",
       label: gt("Overview", { $context: "team cockpit overview tab" }),
       icon: <CompassIcon aria-hidden className="size-3 shrink-0" />,
+    },
+    {
+      section: "insights",
+      label: gt("Insights", { $context: "team cockpit data insights" }),
+      icon: <ChartNoAxesColumnIcon aria-hidden className="size-3 shrink-0" />,
+      badge: insightsSummary !== null ? insightsSummary.healthScore : undefined,
+      emphasis:
+        insightsSummary !== null ? insightsScoreEmphasis(insightsSummary.healthGrade) : undefined,
     },
     {
       section: "triage_inbox",
@@ -337,6 +378,13 @@ export const SidebarTeamHubSection = memo(function SidebarTeamHubSection() {
       label: gt("Board", { $context: "work items kanban board view" }),
       icon: <KanbanIcon aria-hidden className="size-3 shrink-0" />,
       badge: activeWorkItemsCount > 0 ? activeWorkItemsCount : undefined,
+    },
+    {
+      section: "pr_reviews",
+      label: gt("PR Reviews"),
+      icon: <PullRequestGlyph.pullRequest aria-hidden className="size-3 shrink-0" />,
+      badge: reviewItems.length > 0 ? reviewItems.length : undefined,
+      emphasis: blockingPrCount > 0 ? "error" : reviewItems.length > 0 ? "warning" : undefined,
     },
     {
       section: "docs_rules",
@@ -442,11 +490,15 @@ export const SidebarTeamHubSection = memo(function SidebarTeamHubSection() {
                     <span
                       className={cn(
                         "shrink-0 font-mono text-3xs tabular-nums",
-                        item.emphasis === "primary"
-                          ? "font-semibold text-primary"
-                          : item.emphasis === "success"
-                            ? "font-semibold text-success-foreground"
-                            : "text-sidebar-muted-foreground/80",
+                        item.emphasis === "error"
+                          ? "font-semibold text-destructive"
+                          : item.emphasis === "warning"
+                            ? "font-semibold text-warning-foreground"
+                            : item.emphasis === "primary"
+                              ? "font-semibold text-primary"
+                              : item.emphasis === "success"
+                                ? "font-semibold text-success-foreground"
+                                : "text-sidebar-muted-foreground/80",
                       )}
                     >
                       {item.badge}

@@ -1881,6 +1881,7 @@
   "6050f22f63e2bcb5": "Open workflows",
   "a0cc19e60dd99851": "Open usage",
   "b713d1236f9e58c1": "Open Team Cockpit",
+  "013ff924a19c7d75": "Team Cockpit: Data Insights",
   "249b315b8b1e1016": "Team Cockpit: Triage Inbox",
   "bec84c7c62ea0333": "Team Cockpit: Design Rules & Docs",
   "e93817feb7f43af9": "Team Cockpit: Product Roadmap",
@@ -6334,6 +6335,419 @@
   "4a15aa109b7d4045": "Milestone Target",
   "8d6cb80c696393f2": "Estimated Schedule",
   "4689cd200d9a37e4": "Hover any bar to shift ±1d",
+  "f1dc4d6f190ec1ab": "Excellent",
+  "f8919cf57fe138d7": "Healthy",
+  "c2c220584634f332": "Needs Watch",
+  "77f6545fe0219d77": "At Risk",
+  "a496a5ffe732b821": "Delivery health score {score} out of 100, {grade}",
+  "9e5c4c7e90b85372": "Schedule",
+  "371ab2d0f5ea4cd6": "Acceptance",
+  "d0633b785706a9ed": "PR Quality",
+  "755fc65dbd8c9c1b": "Blocker-Free Flow",
+  "73242277ee612c42": "{pct}%",
+  "3dd6b504cf9923dc": "{done} / {total} pt",
+  "4d91a511b4a58fc4": "{done} / {total} done",
+  "d9ac4a481b48b2cf": "{count} pt",
+  "5ea3612df785efd2": "{count, plural, one {{count} item} other {{count} items}}",
+  "cf9e5b3a2eef38b1": "Intake",
+  "46998dbfcabdd81e": "PRD",
+  "7ab7573c6034efa6": "Prototype",
+  "60722b149ee0dfbc": "Dev",
+  "9ad62daf4636864a": "Done",
+  "30dd09097b6bfbc9": "Open {stage} stage ({amount})",
+  "85571798c8130b9f": "Inspect {cycle}",
+  "89835f87b2ebe115": "{delivered}/{committed}",
+  "f2b800fbbc4156ee": "AI Agent",
+  "b2cfbeda4a7fd6b5": "Team Member",
+  "ad2959492887bf33": "{count} active",
+  "7c285c89cb35f9f8": "{count} blocked",
+  "84811a3fdc672532": "Clean & Ready",
+  "39d68861ce8b6bf0": "Awaiting Review",
+  "fc85348f99ca23db": "Oversized >400L",
+  "3cbbcfb7f619b505": "Bot/CI Blocked",
+  "b5dbae667e6ed2c2": "PR quality pass rate {pct}%",
+  "b50d1497849d3c54": "On Track",
+  "bc32a29716dcc59f": "At Risk",
+  "f609ec8dc0b7a17b": "Overdue",
+  "13366d16c4efbe64": "Done",
+  "cc4606280908cce6": "Work type mix across {amount}",
+  "f0c62e1d40b02c4c": "Now",
+  "3c6579bd3f42abee": "Next",
+  "3d017bc7192bde79": "Later",
+  "af6ca4776ea29c99": "Metric unit",
+  "289504fed8781609": "Filter by cycle",
+  "259009b3bff2dda9": "All Cycles",
+  "f7add39bbd36d9ed": "Filter by milestone",
+  "d4fe2f89e72b7937": "All Milestones",
+  "62812a082e72e66e": "Delivery Health",
+  "c4169758859315d4": "Composite score across 4 live pillars",
+  "289c97bd25711703": "/ 100",
+  "6aa001d109d7ebdd": "Completion Rate",
+  "e325017f76a73126": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " / ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " acceptance criteria verified (",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    "%)"
+  ],
+  "f7295597bced6d81": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " active · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " blocked"
+  ],
+  "022ec2927592cf68": "Team Velocity",
+  "32f2001dd0a20ce0": "avg pt/cycle",
+  "7b5629b616099fc3": "avg items/cycle",
+  "b305e0e2996d73a7": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " items/cycle across",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " tracked cycles"
+  ],
+  "d9cc44cf934267ce": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " avg pt/cycle across",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " tracked cycles"
+  ],
+  "3541cedff6dd8d58": "PR First-Pass Rate",
+  "09455c650cf6192c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " open · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " ",
+    "merged"
+  ],
+  "f47092315834eca1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " blocked ·",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " oversized"
+  ],
+  "1b3683b0f44b2d7f": "Zero guardrail blockers across audited PRs",
+  "54db571f906d9cc0": "Feature Investment",
+  "a91663be04ee9b31": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% bugs & debt"
+  ],
+  "3d7e513f7970f75b": "Product features vs. maintenance & reliability",
+  "f649bd880b59e65a": "Pipeline Flow & Bottlenecks",
+  "9222df1bf441093f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " distributed across 7 delivery stages"
+  ],
+  "cd3fd387d707b1ea": [
+    "Bottleneck: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "5365cdfaed0c2b5b": "Flow Clear",
+  "1230f9d447b876a3": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ":",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " items · ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " pt"
+  ],
+  "9a460dba272367d6": "Click any stage column to inspect work items or reviews",
+  "2d40dd2539b7e017": "Kanban",
+  "2692bced5217e007": "Cycle Velocity",
+  "d0dd538a51114d53": "Committed vs. delivered with average baseline",
+  "9571aa3995ed14e6": [
+    "Avg ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " pt"
+  ],
+  "68ba48ad615ef61a": [
+    "Avg ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " items"
+  ],
+  "1d245e94e2bd5beb": "No sprint cycles tracked yet",
+  "e0b9e37038e685ee": "Launch your first timeboxed cycle to measure committed scope against delivered velocity.",
+  "c4790db4c0ac94bf": "Start Cycle 1",
+  "9d01eaaff76da1fb": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ":",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " ",
+    "delivered of",
+    " ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " ",
+    "committed"
+  ],
+  "47c501ea17c82fc1": "Committed",
+  "78584573e697532b": "Delivered",
+  "7e09fc7d5ec8c2b1": "Average",
+  "0a510177c1afaab9": "Cycles",
+  "b7eb145ca8ca44a1": "Team & AI Workload",
+  "76d6179156a44741": [
+    "Humans ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% · AI Agents ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "% ·",
+    " ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " unassigned"
+  ],
+  "e410f09edb1322b0": [
+    "Humans ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% · AI Agents ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "%"
+  ],
+  "1b291bb140a06787": "Team Roster",
+  "489f79fed81bb2ec": "No workload recorded in this scope",
+  "0aac4f253d27c419": "Assign work items to teammates or AI coding agents to visualize live load balance.",
+  "2b4ea8d97ae19186": "AI",
+  "3c429ebe2422ef7d": "In Flight",
+  "25911e4a4804b73e": "Blocked",
+  "28a36a2aae5e368e": "Show Top",
+  "d41d2245464467e2": "PR Quality & Guardrails",
+  "79154ef8113ac73d": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " audited · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " open · ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " ",
+    "merged"
+  ],
+  "7f0025b0ee2e2261": "Pass Rate",
+  "dd21bc23e11dc979": "No pull requests linked to this scope yet",
+  "2fd3bb93940f3bd2": "All PRs satisfy size and automated review guardrails",
+  "054f18e9dea9369f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " PRs require guardrail attention"
+  ],
+  "7eefa67b1fc102f2": "Open PR Reviews",
+  "42229bed9055eda2": "Work Type Mix, Horizon Allocation & Schedule Risk",
+  "b2040d25c45d8d25": "Product vs. maintenance mix alongside strategic horizons and deadline risk",
+  "c52aa90725eb6943": "Roadmap",
+  "82f70a50364b9d1d": "Timeline",
+  "8314de300552d9d0": "Work Type Mix",
+  "eb7e2c4070c21127": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% Features"
+  ],
+  "92267e3641701d68": "Points",
+  "a8fc6ea2136520ab": "Items",
+  "fdef699ac2d1d8e4": "Roadmap Investment (Now / Next / Later)",
+  "5507d3e14d303302": "Schedule Health",
+  "1e5f248fd55e3598": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " tracked items"
+  ],
+  "79bb2a03c2051da1": "Choose or create a project to inspect real-time delivery health, cycle velocity, team and AI agent workload, PR guardrails, and roadmap investment.",
+  "a4a5a19f3650a913": "New Work Item",
+  "29f0824614831f53": "Overview",
+  "c23ccc9a7a1382f3": "Real-time visual telemetry across pipeline flow, sprint velocity, team and AI agent workload, PR guardrails, and roadmap investment.",
+  "c21c12802634a583": "Executive Data Cockpit",
+  "aaa610b166e4d5c8": [
+    "Health ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "/100"
+  ],
+  "4771a920c3a1ea72": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " work items · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " pt"
+  ],
+  "f2e14e8352835fb9": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " active ·",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " shipped releases"
+  ],
+  "85c0b5124fd0f877": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Delivery Insights"
+  ],
+  "71c021ea74f76e06": "Work Items",
+  "d4da640364486588": "Filtered Scope",
+  "18496e998daff984": "All Cycles",
+  "f10c1cdcd0817f77": "All Milestones",
+  "6d49999f19231b80": "Reset",
+  "cf53fdd63501b47d": "Executive Health & KPIs",
+  "84b1158b34567e9d": "Pipeline Flow & Velocity",
+  "e9e423319ca13951": "Workload & PR Guardrails",
+  "cbca2b393f2de187": "Portfolio Mix & Schedule Risk",
   "da9a6504317439bc": "Teammates",
   "50abbdeca42ba4a5": "Coding Agents",
   "c153d85b8406d712": "AI Reviewers",
@@ -6363,8 +6777,6 @@
   "a966d8f67be618c0": "Failed to publish project update.",
   "9cea2c5f8c6a9cf7": "Project update removed",
   "0ef4cba6aa83a3da": "Failed to remove project update.",
-  "b50d1497849d3c54": "On Track",
-  "bc32a29716dcc59f": "At Risk",
   "910df00b661b97df": "Off Track",
   "a05ab8216b7141a8": "Landing recap shared to Team Board",
   "c664867e4d194750": "Markdown copied to clipboard",
@@ -6483,12 +6895,8 @@
   "5c742aa990edd25d": "Blocked in {stage}",
   "fd15aca7528bce40": "Overdue since {date}",
   "4dccb48528cb04d2": "Blocked",
-  "f609ec8dc0b7a17b": "Overdue",
   "c8e37c2eefdc7602": "Open Item",
-  "cf9e5b3a2eef38b1": "Intake",
-  "7ab7573c6034efa6": "Prototype",
   "caaba3154aaea948": "Issue",
-  "60722b149ee0dfbc": "Dev",
   "242964c05817fd25": "PR Review",
   "1a3e26bfc21141ca": "Missing PRD",
   "7f725554c8ab3e7e": "Draft PRD to align scope in {stage}",
@@ -6499,12 +6907,14 @@
   "c051901897683af2": "Review Release",
   "f160e9bb0b0553c8": "Stage: {stage}",
   "3bd1cb975487019c": "Due {date}",
-  "46998dbfcabdd81e": "PRD",
   "eab25cc34c027952": "Proto",
   "c25dc7daa1f8d57f": "Issue #{num}",
   "d788a776a5c7a2cf": "Delivery Studio",
   "bfe0f80edeb6997c": "End-to-End Delivery Flow",
   "e7db4d7111d9b355": "Delivery Health",
+  "a53c0ecf2874cbed": "Excellent",
+  "71404ed57e714e2a": "Healthy",
+  "115a694a67dc00af": "Needs Watch",
   "a88151970a94348d": "Agile Cadence & Roadmap",
   "a86999d3f782f1cc": "Overcommitted",
   "9cba77685cbe4174": "At risk",
@@ -6517,7 +6927,6 @@
   "147b43f15493e52c": "Delivery Tracks",
   "5efca19ac2a8e144": "The team",
   "5b9d33162f4190e5": "Create Work Item & Draft PRD",
-  "a4a5a19f3650a913": "New Work Item",
   "d372a75a99ef60f8": "Open Delivery Board",
   "9bb4a53d1f591b25": "Capture a requirement, draft an AI PRD and interactive prototype, then dispatch GitHub issues and PRs across your team.",
   "f5e089ff457b028c": [
@@ -7229,7 +7638,6 @@
       "t": "p"
     }
   },
-  "5507d3e14d303302": "Schedule Health",
   "59224e9296108aaf": "on track",
   "baa357575d0f013a": "On time",
   "87da4d1961050bd8": "No active schedules",
@@ -7292,6 +7700,60 @@
       "t": "p"
     }
   },
+  "8e62f3a2036653c5": [
+    "Delivery health ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "/100"
+  ],
+  "f9d54aff1e514599": "Work Mix",
+  "13ce0dd230b7e4aa": [
+    "Feature ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "f80414974318e431": [
+    "Bug ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "ba74c7738d959263": [
+    "Tech Debt ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "841571fd79ddc6cf": "PR Pass Rate",
+  "76df3bd0a42ec4c1": "No PRs audited",
+  "7484e11691540081": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " passing"
+  ],
+  "d1dfaaa5359bc5ff": "Open Data Cockpit",
   "ec472becf14df335": "Open Cycles",
   "60b1439aaf92aabf": [
     "Starts ",
@@ -7349,7 +7811,6 @@
     " pt"
   ],
   "5de0bfe3fcbab05b": "Active Sprint Cycle",
-  "c4790db4c0ac94bf": "Start Cycle 1",
   "2353ced64233fc92": "Plan 2-week delivery cycles with burndown & velocity",
   "7e12e17de69c49c1": {
     "t": "Plural",
@@ -7469,7 +7930,6 @@
   "28528345bbdb78fe": "No open pull requests right now.",
   "afe856424c726fae": "Delivery Tracks",
   "5166362dba5f3dc0": "Kanban Board",
-  "25911e4a4804b73e": "Blocked",
   "d124d6f60ba0a8e6": "Moving",
   "a46e8c8722669f88": "All clear",
   "b0c8d7d3e3626b98": "Gantt Timeline",
@@ -7612,6 +8072,7 @@
   "5c3c44b58dd2d145": "Add a local repository in the sidebar to launch an AI Landing Recap thread.",
   "4d59d8fbf87b9204": "Workspace",
   "5daa5ff908c5d6d2": "Overview",
+  "f83761fb01bfe07b": "Data Insights",
   "72dd20dc637997a2": "Triage Inbox",
   "7ef98c185d5075a4": "Plan & Standards",
   "e46c49d1966089ff": "Docs & Rules",
@@ -7646,11 +8107,9 @@
   "d006312f761f5f53": "Coding Agent ({runnerId})",
   "ff1616e0529dec89": "Filter by priority",
   "c06673e7c4380efc": "All priorities",
-  "289504fed8781609": "Filter by cycle",
   "0460df5fd3eac9ab": "Cycle {number} · {name}",
   "05738c0b816473d0": "All cycles",
   "6b654b70f29194f8": "Backlog (No Cycle)",
-  "f7add39bbd36d9ed": "Filter by milestone",
   "45d1aacf24fc3759": "All milestones",
   "b9832a80cfac58ae": "New work item in {stageLabel}",
   "10f1933ed8a99cb0": "e.g. Idempotent settlement outbox",
@@ -7681,7 +8140,6 @@
   "61fa83cc913b23f4": "Connect to a U3 Code server environment first to use Team Cockpit.",
   "daee9e8b51384a85": "Checking Team Hub connection...",
   "f1d89e6e49ff2873": "Board",
-  "82f70a50364b9d1d": "Timeline",
   "013dfe4a2448e211": [
     {
       "i": 1,
@@ -7868,7 +8326,6 @@
   "ff0257997c46be6e": "Close pull request panel",
   "901e31add5842c65": "Approved",
   "2d9b675e7b9ad0ca": "Changes Requested",
-  "39d68861ce8b6bf0": "Awaiting Review",
   "74947ab5b4fd0b15": "High Risk",
   "ba9976aefa15a821": "Medium Risk",
   "6e85dbd602211b5a": "Low Risk",
@@ -8113,7 +8570,6 @@
   "b825f9e566deb400": "Roadmap layout",
   "7b8c55b5ab6a0430": "Filter milestones by status",
   "546d5fc08d1527fa": "{count, plural, one {{count} item awaiting milestone} other {{count} items awaiting milestone}}",
-  "5ea3612df785efd2": "{count, plural, one {{count} item} other {{count} items}}",
   "112afea15a53c05d": "Add milestone to {horizon}",
   "81480942a032df4a": "No active delivery milestones yet. Add a phase or promote one from Next.",
   "38943720fafbf644": "No upcoming discovery phases yet. Queue PRD & prototype milestones here.",
@@ -12305,7 +12761,6 @@
   "dbe99ef5d6f0cbc0": "Process",
   "ae6be3b731a97a6c": "CPU Time",
   "4842a70a611cde2a": "Current",
-  "7e09fc7d5ec8c2b1": "Average",
   "f43cf926f684788a": "Peak",
   "7a0e38a775cd4e6d": "Max Mem",
   "1889dba20d4bd661": "Checking",
@@ -15920,6 +16375,7 @@
   "2c3bb8ccf6c38078": "Dismiss provider update notice",
   "3cef7762c22f5fb1": "Dismiss until provider status changes",
   "e871969cebc6a2de": "Team Space",
+  "9581523a70bd0a81": "Insights",
   "1a1bf7ed8f934eaf": "Triage",
   "75060791198c1f44": "Recaps",
   "35721ffadba010d2": "Add a local repository in the sidebar to start a coding agent.",

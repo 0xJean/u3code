@@ -12,6 +12,7 @@ import type {
 import {
   STORY_POINT_SCALE,
   buildLifecycleAttributesPatch,
+  computeCockpitInsights,
   readWorkItemLifecycle,
   resolveLatestGateApprovals,
   resolveWorkItemSchedule,
@@ -21,6 +22,7 @@ import {
   type AssigneeType,
   type ChangeRequestAudit,
   type CockpitWorkItemCard,
+  type DeliveryHealthGrade,
   type DesignTier,
   type ProjectCycle,
   type ProjectDirective,
@@ -40,6 +42,7 @@ import {
   ArrowRightIcon,
   BookOpenIcon,
   BotIcon,
+  ChartNoAxesColumnIcon,
   CompassIcon,
   FileTextIcon,
   FlagIcon,
@@ -127,6 +130,7 @@ import { CockpitConnectCard } from "./CockpitConnectCard";
 import { CockpitCyclesView } from "./CockpitCyclesView";
 import { CockpitDocsRulesView } from "./CockpitDocsRulesView";
 import { CockpitGanttView } from "./CockpitGanttView";
+import { CockpitInsightsView } from "./CockpitInsightsView";
 import { CockpitMembersTab } from "./CockpitMembersTab";
 import { CockpitMemoryTab } from "./CockpitMemoryTab";
 import { CockpitOverviewTab } from "./CockpitOverviewTab";
@@ -417,6 +421,34 @@ function stageCategoryTone(category: WorkflowStage["category"]): CockpitTone {
       return "error";
     case "backlog":
       return "neutral";
+  }
+}
+
+function insightsHealthTone(grade: DeliveryHealthGrade): CockpitTone {
+  switch (grade) {
+    case "excellent":
+      return "success";
+    case "healthy":
+      return "info";
+    case "watch":
+      return "warning";
+    case "critical":
+      return "error";
+  }
+}
+
+function insightsBadgeEmphasis(
+  grade: DeliveryHealthGrade,
+): "primary" | "success" | "warning" | "error" | undefined {
+  switch (grade) {
+    case "excellent":
+      return "success";
+    case "healthy":
+      return undefined;
+    case "watch":
+      return "warning";
+    case "critical":
+      return "error";
   }
 }
 
@@ -1465,6 +1497,14 @@ export function CockpitPage() {
     currentUserId,
     resolve: resolveMessage,
   });
+  const cockpitInsights = activeProject
+    ? computeCockpitInsights({
+        project: activeProject,
+        cards: allCards,
+        reviewItems,
+        releases,
+      })
+    : null;
 
   const selectedWorkspace =
     status?.me?.workspaces.find((ws) => ws.id === selectedWorkspaceId) ?? null;
@@ -1509,6 +1549,7 @@ export function CockpitPage() {
     isConnected && primaryEnvironmentId && selectedChangeRequest,
   );
   const isWideSection =
+    activeSection === "insights" ||
     activeSection === "gantt" ||
     activeSection === "roadmap" ||
     activeSection === "cycles" ||
@@ -1593,7 +1634,7 @@ export function CockpitPage() {
       readonly icon: ReactNode;
       readonly badge?: number | string | undefined;
       readonly dotTone?: CockpitTone | undefined;
-      readonly badgeEmphasis?: "primary" | "success" | "error" | undefined;
+      readonly badgeEmphasis?: "primary" | "success" | "warning" | "error" | undefined;
     }>;
   }> = [
     {
@@ -1604,6 +1645,18 @@ export function CockpitPage() {
           id: "overview",
           label: gt("Overview", { $context: "team cockpit overview tab" }),
           icon: <CompassIcon />,
+        },
+        {
+          id: "insights",
+          label: gt("Data Insights"),
+          icon: <ChartNoAxesColumnIcon />,
+          badge: cockpitInsights !== null ? cockpitInsights.healthScore : undefined,
+          dotTone:
+            cockpitInsights !== null ? insightsHealthTone(cockpitInsights.healthGrade) : undefined,
+          badgeEmphasis:
+            cockpitInsights !== null
+              ? insightsBadgeEmphasis(cockpitInsights.healthGrade)
+              : undefined,
         },
         {
           id: "triage_inbox",
@@ -2076,13 +2129,15 @@ export function CockpitPage() {
                         "inline-flex min-w-4 items-center justify-center rounded px-1 py-0.5 font-mono text-2xs tabular-nums",
                         item.badgeEmphasis === "error"
                           ? "bg-destructive/12 font-medium text-destructive"
-                          : item.badgeEmphasis === "primary"
-                            ? "bg-primary/12 font-medium text-primary"
-                            : item.badgeEmphasis === "success"
-                              ? "bg-success/12 font-medium text-success-foreground"
-                              : isActive
-                                ? "bg-background/80 text-foreground"
-                                : "text-muted-foreground/80",
+                          : item.badgeEmphasis === "warning"
+                            ? "bg-warning/12 font-medium text-warning-foreground"
+                            : item.badgeEmphasis === "primary"
+                              ? "bg-primary/12 font-medium text-primary"
+                              : item.badgeEmphasis === "success"
+                                ? "bg-success/12 font-medium text-success-foreground"
+                                : isActive
+                                  ? "bg-background/80 text-foreground"
+                                  : "text-muted-foreground/80",
                       )}
                     >
                       {item.badge}
@@ -2178,13 +2233,15 @@ export function CockpitPage() {
                                 "inline-flex min-w-4.5 items-center justify-center rounded-md px-1 py-0.5 font-mono text-2xs tabular-nums",
                                 item.badgeEmphasis === "error"
                                   ? "bg-destructive/12 font-medium text-destructive"
-                                  : item.badgeEmphasis === "primary"
-                                    ? "bg-primary/12 font-medium text-primary"
-                                    : item.badgeEmphasis === "success"
-                                      ? "bg-success/12 font-medium text-success-foreground"
-                                      : isActive
-                                        ? "bg-background/80 text-foreground"
-                                        : "text-muted-foreground/80",
+                                  : item.badgeEmphasis === "warning"
+                                    ? "bg-warning/12 font-medium text-warning-foreground"
+                                    : item.badgeEmphasis === "primary"
+                                      ? "bg-primary/12 font-medium text-primary"
+                                      : item.badgeEmphasis === "success"
+                                        ? "bg-success/12 font-medium text-success-foreground"
+                                        : isActive
+                                          ? "bg-background/80 text-foreground"
+                                          : "text-muted-foreground/80",
                               )}
                             >
                               {item.badge}
@@ -2241,7 +2298,8 @@ export function CockpitPage() {
                   : cn(
                       "py-6 pb-12",
                       isWideSection &&
-                        (activeSection === "roadmap" ||
+                        (activeSection === "insights" ||
+                        activeSection === "roadmap" ||
                         activeSection === "cycles" ||
                         activeSection === "docs_rules"
                           ? "max-w-6xl"
@@ -2268,6 +2326,18 @@ export function CockpitPage() {
                   onOpenChangeRequest={handleOpenChangeRequest}
                   {...(selectedProjectId ? { onOpenIntake: () => openCreateDialog() } : {})}
                   onOpenWorkItem={handleOpenWorkItem}
+                />
+              ) : null}
+
+              {activeSection === "insights" ? (
+                <CockpitInsightsView
+                  cards={allCards}
+                  project={activeProject}
+                  releases={releases}
+                  reviewItems={reviewItems}
+                  roster={roster}
+                  onNavigateSection={handleNavigateSection}
+                  onOpenIntake={() => openCreateDialog()}
                 />
               ) : null}
 

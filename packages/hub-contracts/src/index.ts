@@ -2,6 +2,7 @@ export * from "./agile.ts";
 export * from "./auth.ts";
 export * from "./board.ts";
 export * from "./cockpit.ts";
+export * from "./insights.ts";
 export * from "./lifecycle.ts";
 export * from "./memory.ts";
 export * from "./notifications.ts";

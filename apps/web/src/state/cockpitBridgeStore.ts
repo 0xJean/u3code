@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 export const COCKPIT_SECTIONS = [
   "overview",
+  "insights",
   "triage_inbox",
   "docs_rules",
   "roadmap",

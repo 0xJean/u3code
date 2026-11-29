@@ -30,6 +30,7 @@ import {
   WorkflowConfig,
   buildCycleBurnupSeries,
   buildLifecycleAttributesPatch,
+  computeCockpitInsights,
   computeCycleProgress,
   computeMilestoneProgress,
   computeTeamVelocity,
@@ -48,6 +49,7 @@ import {
   suggestNextCycleDraft,
   suggestWorkItemBranchName,
   synthesizeProjectLandingRecap,
+  type ChangeRequestAudit,
   type CockpitWorkItemCard,
   type Project,
   type ProjectMemory,
@@ -1515,5 +1517,683 @@ describe("hub-contracts schemas and presets", () => {
     });
     expect(cleanDraft.health).toBe("on_track");
     expect(cleanDraft.distilledLessons.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("computes deterministic cockpit insights defaults for empty or null projects", () => {
+    const empty = computeCockpitInsights({
+      project: null,
+      cards: [],
+      todayIso: "2026-11-29",
+    });
+
+    expect(empty.totalItems).toBe(0);
+    expect(empty.activeItems).toBe(0);
+    expect(empty.doneItems).toBe(0);
+    expect(empty.blockedItems).toBe(0);
+    expect(empty.totalPoints).toBe(0);
+    expect(empty.deliveredPoints).toBe(0);
+    expect(empty.completionRatePct).toBe(0);
+    expect(empty.verifiedAcCount).toBe(0);
+    expect(empty.totalAcCount).toBe(0);
+    expect(empty.acPassRatePct).toBe(100);
+    expect(empty.averageVelocityPoints).toBe(0);
+    expect(empty.averageVelocityItems).toBe(0);
+    expect(empty.featureRatioPct).toBe(0);
+    expect(empty.healthScore).toBe(100);
+    expect(empty.healthGrade).toBe("excellent");
+    expect(empty.pillars).toEqual([
+      { key: "schedule", score: 100, weight: 0.25 },
+      { key: "acceptance", score: 100, weight: 0.25 },
+      { key: "pr_quality", score: 100, weight: 0.25 },
+      { key: "flow", score: 100, weight: 0.25 },
+    ]);
+    expect(empty.stageDistribution).toHaveLength(7);
+    expect(empty.stageDistribution.map((stage) => stage.phase)).toEqual([
+      "intake",
+      "prd",
+      "prototype",
+      "dev",
+      "review",
+      "release",
+      "done",
+    ]);
+    expect(empty.stageDistribution.every((stage) => stage.items === 0 && !stage.isBottleneck)).toBe(
+      true,
+    );
+    expect(empty.velocitySeries).toEqual([]);
+    expect(empty.workloadSeries).toEqual([]);
+    expect(empty.prQuality).toEqual({
+      total: 0,
+      open: 0,
+      merged: 0,
+      cleanReady: 0,
+      awaitingHuman: 0,
+      oversized: 0,
+      blocked: 0,
+      passRatePct: 100,
+      totalAdditions: 0,
+      totalDeletions: 0,
+    });
+    expect(empty.workMix.map((entry) => entry.itemType)).toEqual([
+      "feature",
+      "bug",
+      "refactor",
+      "security",
+      "chore",
+    ]);
+    expect(empty.horizonAllocation.map((entry) => entry.horizon)).toEqual([
+      "now",
+      "next",
+      "later",
+      "unassigned",
+    ]);
+    expect(empty.scheduleRisk).toEqual({ onTrack: 0, atRisk: 0, overdue: 0, done: 0 });
+    expect(empty.activeReleaseCount).toBe(0);
+    expect(empty.shippedReleaseCount).toBe(0);
+  });
+
+  it("computes populated cockpit insights across stages, cycles, workload, PR quality, filters, and health grades", () => {
+    const makePr = (
+      id: string,
+      overrides: Partial<ChangeRequestAudit> = {},
+    ): ChangeRequestAudit => ({
+      id,
+      forgeKind: "github",
+      repoFullName: "acme/u3code",
+      number: 100,
+      workItemId: null,
+      title: `PR ${id}`,
+      url: `https://github.com/acme/u3code/pull/${id}`,
+      headBranch: `feat/${id}`,
+      baseBranch: "dev",
+      baseBranchRole: "integration",
+      headSha: `sha_${id}`,
+      authorVcsLogin: "alice",
+      state: "open",
+      additions: 120,
+      deletions: 30,
+      isOversized: false,
+      automatedReview: { status: "pass", blockingCount: 0, reviewers: [] },
+      qualitySignals: { ciStatus: "success", signals: {} },
+      humanReviewState: "pending",
+      triageBucket: "ready_for_human_review",
+      mergedAt: null,
+      updatedAt: "2026-11-28T00:00:00.000Z",
+      ...overrides,
+    });
+
+    const makeCard = (
+      id: string,
+      overrides: Partial<CockpitWorkItemCard["workItem"]> = {},
+      cardOverrides: Partial<Omit<CockpitWorkItemCard, "workItem">> = {},
+    ): CockpitWorkItemCard => ({
+      workItem: {
+        id,
+        projectId: "prj_ins",
+        seqNo: 1,
+        code: `INS-${id}`,
+        title: `Work item ${id}`,
+        itemType: "feature",
+        priority: "p1",
+        stage: "dev",
+        health: "on_track",
+        assigneeType: "unassigned",
+        assigneeUserId: null,
+        assigneeRunnerId: null,
+        specMarkdown: "",
+        specUrl: null,
+        previewUrls: [],
+        checklistItems: [],
+        attributes: {},
+        createdBy: "usr_1",
+        createdAt: "2026-11-15T00:00:00.000Z",
+        updatedAt: "2026-11-27T00:00:00.000Z",
+        ...overrides,
+      },
+      latestPulse: null,
+      changeRequests: [],
+      gateApprovals: [],
+      checklistVerifiedCount: 0,
+      checklistTotalCount: 0,
+      ...cardOverrides,
+    });
+
+    const project: Project = {
+      id: "prj_ins",
+      workspaceId: "ws_1",
+      key: "INS",
+      name: "Insights Engine",
+      description: "Analytics cockpit",
+      status: "active",
+      workflowConfig: {
+        preset: "full-delivery",
+        stages: [...WORKFLOW_PRESETS["full-delivery"].stages],
+        gates: [],
+        cycles: [
+          {
+            id: "cyc_7",
+            number: 7,
+            name: "Cycle 7",
+            startDate: "2026-12-01",
+            endDate: "2026-12-14",
+            status: "upcoming",
+            capacityPoints: 25,
+          },
+          {
+            id: "cyc_1",
+            number: 1,
+            name: "Cycle 1",
+            startDate: "2026-09-01",
+            endDate: "2026-09-14",
+            status: "completed",
+            completedPoints: 10,
+          },
+          {
+            id: "cyc_2",
+            number: 2,
+            name: "Cycle 2",
+            startDate: "2026-09-15",
+            endDate: "2026-09-28",
+            status: "completed",
+            completedPoints: 12,
+          },
+          {
+            id: "cyc_3",
+            number: 3,
+            name: "Cycle 3",
+            startDate: "2026-10-01",
+            endDate: "2026-10-14",
+            status: "completed",
+            completedPoints: 16,
+          },
+          {
+            id: "cyc_4",
+            number: 4,
+            name: "Cycle 4",
+            startDate: "2026-10-15",
+            endDate: "2026-10-28",
+            status: "completed",
+            completedPoints: 20,
+          },
+          {
+            id: "cyc_5",
+            number: 5,
+            name: "Cycle 5",
+            startDate: "2026-11-01",
+            endDate: "2026-11-14",
+            status: "completed",
+            completedPoints: 18,
+          },
+          {
+            id: "cyc_6",
+            number: 6,
+            name: "Cycle 6",
+            startDate: "2026-11-15",
+            endDate: "2026-11-29",
+            status: "active",
+            capacityPoints: 24,
+          },
+        ],
+        milestones: [
+          {
+            id: "mls_now",
+            name: "GA Launch",
+            horizon: "now",
+            status: "active",
+            targetDate: "2026-12-01",
+          },
+          {
+            id: "mls_next",
+            name: "Scale",
+            horizon: "next",
+            status: "planned",
+            targetDate: "2027-01-15",
+          },
+        ],
+      },
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-11-28T00:00:00.000Z",
+    };
+
+    const prMerged = makePr("cr_merged", {
+      workItemId: "wi_1",
+      state: "merged",
+      triageBucket: "merged",
+      mergedAt: "2026-11-22T12:00:00.000Z",
+      additions: 150,
+      deletions: 50,
+    });
+    const prAwaiting = makePr("cr_awaiting", {
+      workItemId: "wi_2",
+      state: "open",
+      triageBucket: "ready_for_human_review",
+      additions: 100,
+      deletions: 40,
+    });
+    const prOversized = makePr("cr_oversized", {
+      workItemId: "wi_3",
+      state: "open",
+      triageBucket: "ready_for_human_review",
+      isOversized: false,
+      additions: 360,
+      deletions: 80,
+    });
+    const prBlocked = makePr("cr_blocked", {
+      workItemId: "wi_4",
+      state: "open",
+      triageBucket: "bot_blocked",
+      automatedReview: { status: "blocking", blockingCount: 2, reviewers: [] },
+      additions: 90,
+      deletions: 10,
+    });
+    const prOrphanClean = makePr("cr_orphan", {
+      workItemId: null,
+      state: "merged",
+      triageBucket: "auto_merged_integration",
+      mergedAt: "2026-11-26T00:00:00.000Z",
+      additions: 40,
+      deletions: 20,
+    });
+
+    const cards: CockpitWorkItemCard[] = [
+      // Done feature in cyc_5 (tests Cycle 5 completedPoints override: 18 vs 8 card points -> 18)
+      makeCard(
+        "wi_1",
+        {
+          itemType: "feature",
+          stage: "done",
+          assigneeType: "human",
+          assigneeUserId: "usr_alice",
+          attributes: {
+            cycleId: "cyc_5",
+            milestoneId: "mls_now",
+            storyPoints: 8,
+            dueAt: "2026-11-20",
+          },
+        },
+        {
+          changeRequests: [prMerged],
+          checklistVerifiedCount: 3,
+          checklistTotalCount: 3,
+        },
+      ),
+      // Active feature in cyc_6 -> phase review (open PR), on_track, human usr_alice
+      makeCard(
+        "wi_2",
+        {
+          itemType: "feature",
+          stage: "dev",
+          health: "on_track",
+          assigneeType: "human",
+          assigneeUserId: "usr_alice",
+          attributes: {
+            cycleId: "cyc_6",
+            milestoneId: "mls_now",
+            roadmapHorizon: "now",
+            storyPoints: 5,
+            dueAt: "2026-12-05",
+          },
+        },
+        {
+          changeRequests: [prAwaiting],
+          checklistVerifiedCount: 2,
+          checklistTotalCount: 4,
+        },
+      ),
+      // Active bug in cyc_6 -> phase review (open PR), overdue, runner:codex
+      makeCard(
+        "wi_3",
+        {
+          itemType: "bug",
+          stage: "review",
+          health: "at_risk",
+          assigneeType: "runner",
+          assigneeRunnerId: "codex-1",
+          attributes: {
+            cycleId: "cyc_6",
+            milestoneId: "mls_now",
+            storyPoints: 3,
+            dueAt: "2026-11-20",
+          },
+        },
+        {
+          changeRequests: [prOversized],
+          checklistVerifiedCount: 1,
+          checklistTotalCount: 2,
+        },
+      ),
+      // Active security in cyc_6 -> phase dev, blocked (not overdue), runner:codex
+      makeCard(
+        "wi_4",
+        {
+          itemType: "security",
+          stage: "dev",
+          health: "blocked",
+          assigneeType: "runner",
+          assigneeRunnerId: "codex-1",
+          attributes: {
+            cycleId: "cyc_6",
+            milestoneId: "mls_next",
+            roadmapHorizon: "later",
+            storyPoints: 5,
+            dueAt: "2026-12-10",
+          },
+        },
+        {
+          // Intentionally keep prBlocked in reviewItems only to verify workItemId scoping too
+          changeRequests: [],
+          checklistVerifiedCount: 0,
+          checklistTotalCount: 1,
+        },
+      ),
+      // Done refactor in cyc_6, unassigned, no horizon/milestone
+      makeCard(
+        "wi_5",
+        {
+          itemType: "refactor",
+          stage: "released",
+          assigneeType: "unassigned",
+          attributes: {
+            cycleId: "cyc_6",
+            storyPoints: 2,
+          },
+        },
+        {
+          checklistVerifiedCount: 2,
+          checklistTotalCount: 2,
+        },
+      ),
+      // Active chore in intake, unassigned, mls_next (inherits "next" horizon)
+      makeCard("wi_6", {
+        itemType: "chore",
+        stage: "scoping",
+        health: "on_track",
+        assigneeType: "unassigned",
+        attributes: {
+          milestoneId: "mls_next",
+          storyPoints: 1,
+          dueAt: "2026-12-15",
+        },
+      }),
+    ];
+
+    const releases: ReleaseCard[] = [
+      {
+        release: {
+          id: "rel_1",
+          projectId: "prj_ins",
+          versionLabel: "v1.0.0",
+          status: "released",
+          repoSnapshots: {},
+          rollbackPlan: "",
+          releaseNotesMd: "",
+          createdBy: "usr_alice",
+          releasedAt: "2026-11-15T00:00:00.000Z",
+          createdAt: "2026-11-10T00:00:00.000Z",
+          updatedAt: "2026-11-15T00:00:00.000Z",
+        },
+        workItemIds: ["wi_1"],
+        gateApprovals: [],
+      },
+      {
+        release: {
+          id: "rel_2",
+          projectId: "prj_ins",
+          versionLabel: "v1.1.0",
+          status: "staging",
+          repoSnapshots: {},
+          rollbackPlan: "",
+          releaseNotesMd: "",
+          createdBy: "usr_alice",
+          releasedAt: null,
+          createdAt: "2026-11-25T00:00:00.000Z",
+          updatedAt: "2026-11-28T00:00:00.000Z",
+        },
+        workItemIds: ["wi_2"],
+        gateApprovals: [],
+      },
+      {
+        release: {
+          id: "rel_3",
+          projectId: "prj_ins",
+          versionLabel: "v1.0.1",
+          status: "rolled_back",
+          repoSnapshots: {},
+          rollbackPlan: "",
+          releaseNotesMd: "",
+          createdBy: "usr_alice",
+          releasedAt: null,
+          createdAt: "2026-11-18T00:00:00.000Z",
+          updatedAt: "2026-11-19T00:00:00.000Z",
+        },
+        workItemIds: [],
+        gateApprovals: [],
+      },
+    ];
+
+    // Pass duplicate prMerged + prBlocked + prOrphanClean in reviewItems
+    const full = computeCockpitInsights({
+      project,
+      cards,
+      reviewItems: [prMerged, prBlocked, prOrphanClean],
+      releases,
+      todayIso: "2026-11-29",
+    });
+
+    expect(full.totalItems).toBe(6);
+    expect(full.doneItems).toBe(2);
+    expect(full.activeItems).toBe(4);
+    expect(full.blockedItems).toBe(1);
+    expect(full.totalPoints).toBe(24);
+    expect(full.deliveredPoints).toBe(10);
+    expect(full.completionRatePct).toBe(33);
+    expect(full.verifiedAcCount).toBe(8);
+    expect(full.totalAcCount).toBe(12);
+    expect(full.acPassRatePct).toBe(67);
+    expect(full.featureRatioPct).toBe(33);
+    expect(full.activeReleaseCount).toBe(1);
+    expect(full.shippedReleaseCount).toBe(1);
+
+    // Bottleneck: review has 2 items (wi_2, wi_3 = 8 pts), dev has 1 (wi_4), intake has 1 (wi_6), done has 2 (never bottleneck)
+    expect(full.stageDistribution.find((s) => s.phase === "review")).toEqual({
+      phase: "review",
+      items: 2,
+      points: 8,
+      sharePct: 33,
+      isBottleneck: true,
+    });
+    expect(full.stageDistribution.find((s) => s.phase === "done")?.isBottleneck).toBe(false);
+    expect(full.stageDistribution.filter((s) => s.isBottleneck)).toHaveLength(1);
+
+    // Velocity series: capped to 6 most recent cycles (Cycle 2..7 sorted ascending)
+    expect(full.velocitySeries.map((c) => c.number)).toEqual([2, 3, 4, 5, 6, 7]);
+    expect(full.velocitySeries.find((c) => c.cycleId === "cyc_5")).toEqual({
+      cycleId: "cyc_5",
+      number: 5,
+      name: "Cycle 5",
+      status: "completed",
+      committedItems: 1,
+      deliveredItems: 1,
+      committedPoints: 8,
+      deliveredPoints: 18,
+      capacityPoints: null,
+    });
+    expect(full.velocitySeries.find((c) => c.cycleId === "cyc_6")).toEqual({
+      cycleId: "cyc_6",
+      number: 6,
+      name: "Cycle 6",
+      status: "active",
+      committedItems: 4,
+      deliveredItems: 1,
+      committedPoints: 15,
+      deliveredPoints: 2,
+      capacityPoints: 24,
+    });
+    // Completed cycles in window: 2 (12), 3 (16), 4 (20), 5 (18) -> avg = 16.5 pts, items = 1/4 = 0.3
+    expect(full.averageVelocityPoints).toBe(16.5);
+    expect(full.averageVelocityItems).toBe(0.3);
+
+    // Workload series: sorted by totalItems desc, totalPoints desc
+    expect(full.workloadSeries).toEqual([
+      {
+        key: "usr_alice",
+        kind: "human",
+        doneItems: 1,
+        activeItems: 1,
+        blockedItems: 0,
+        totalItems: 2,
+        donePoints: 8,
+        activePoints: 5,
+        blockedPoints: 0,
+        totalPoints: 13,
+      },
+      {
+        key: "runner:codex-1",
+        kind: "runner",
+        doneItems: 0,
+        activeItems: 1,
+        blockedItems: 1,
+        totalItems: 2,
+        donePoints: 0,
+        activePoints: 3,
+        blockedPoints: 5,
+        totalPoints: 8,
+      },
+      {
+        key: "unassigned",
+        kind: "unassigned",
+        doneItems: 1,
+        activeItems: 1,
+        blockedItems: 0,
+        totalItems: 2,
+        donePoints: 2,
+        activePoints: 1,
+        blockedPoints: 0,
+        totalPoints: 3,
+      },
+    ]);
+
+    // PR Quality: 5 unique PRs (prMerged deduplicated, prOrphanClean included when unfiltered)
+    expect(full.prQuality).toEqual({
+      total: 5,
+      open: 3,
+      merged: 2,
+      cleanReady: 2,
+      awaitingHuman: 1,
+      oversized: 1,
+      blocked: 1,
+      passRatePct: 60,
+      totalAdditions: 740,
+      totalDeletions: 200,
+    });
+
+    // Work mix & horizon allocation
+    expect(full.workMix.find((m) => m.itemType === "feature")).toEqual({
+      itemType: "feature",
+      items: 2,
+      points: 13,
+      sharePct: 33,
+    });
+    expect(full.horizonAllocation).toEqual([
+      { horizon: "now", items: 3, points: 16, sharePct: 50 },
+      { horizon: "next", items: 1, points: 1, sharePct: 17 },
+      { horizon: "later", items: 1, points: 5, sharePct: 17 },
+      { horizon: "unassigned", items: 1, points: 2, sharePct: 17 },
+    ]);
+
+    // Schedule risk: 2 done (wi_1, wi_5), 1 overdue (wi_3), 1 atRisk/blocked (wi_4), 2 onTrack (wi_2, wi_6)
+    expect(full.scheduleRisk).toEqual({
+      onTrack: 2,
+      atRisk: 1,
+      overdue: 1,
+      done: 2,
+    });
+
+    // Pillars & health score: schedule=75, acceptance=67, pr_quality=60, flow=75 => avg 69.25 => 69 ("watch")
+    expect(full.pillars).toEqual([
+      { key: "schedule", score: 75, weight: 0.25 },
+      { key: "acceptance", score: 67, weight: 0.25 },
+      { key: "pr_quality", score: 60, weight: 0.25 },
+      { key: "flow", score: 75, weight: 0.25 },
+    ]);
+    expect(full.healthScore).toBe(69);
+    expect(full.healthGrade).toBe("watch");
+
+    // Cycle filter: cyc_6 (wi_2, wi_3, wi_4, wi_5) excludes prMerged & prOrphanClean, keeps prBlocked via workItemId
+    const cycleFiltered = computeCockpitInsights({
+      project,
+      cards,
+      reviewItems: [prMerged, prBlocked, prOrphanClean],
+      filterCycleId: "cyc_6",
+      todayIso: "2026-11-29",
+    });
+    expect(cycleFiltered.totalItems).toBe(4);
+    expect(cycleFiltered.doneItems).toBe(1);
+    expect(cycleFiltered.prQuality.total).toBe(3);
+    expect(cycleFiltered.prQuality.awaitingHuman).toBe(1);
+    expect(cycleFiltered.prQuality.oversized).toBe(1);
+    expect(cycleFiltered.prQuality.blocked).toBe(1);
+    expect(cycleFiltered.prQuality.cleanReady).toBe(0);
+    expect(cycleFiltered.prQuality.passRatePct).toBe(33);
+
+    // Combined cycle + milestone filter: cyc_6 & mls_now (wi_2, wi_3)
+    const combinedFiltered = computeCockpitInsights({
+      project,
+      cards,
+      reviewItems: [prMerged, prBlocked, prOrphanClean],
+      filterCycleId: "cyc_6",
+      filterMilestoneId: "mls_now",
+      todayIso: "2026-11-29",
+    });
+    expect(combinedFiltered.totalItems).toBe(2);
+    expect(combinedFiltered.prQuality.total).toBe(2);
+    expect(
+      combinedFiltered.velocitySeries.find((c) => c.cycleId === "cyc_5")?.deliveredPoints,
+    ).toBe(8);
+
+    // Critical grade check: 1 overdue blocked active card, 0/2 ACs, 1 blocked PR -> 0 score
+    const critical = computeCockpitInsights({
+      project,
+      cards: [
+        makeCard(
+          "wi_crit",
+          {
+            stage: "dev",
+            health: "blocked",
+            attributes: { dueAt: "2026-11-01" },
+          },
+          {
+            changeRequests: [prBlocked],
+            checklistVerifiedCount: 0,
+            checklistTotalCount: 2,
+          },
+        ),
+      ],
+      todayIso: "2026-11-29",
+    });
+    expect(critical.healthScore).toBe(0);
+    expect(critical.healthGrade).toBe("critical");
+
+    const healthy = computeCockpitInsights({
+      project,
+      cards: [
+        makeCard(
+          "wi_ok",
+          {
+            stage: "dev",
+            health: "on_track",
+            attributes: { dueAt: "2026-12-10" },
+          },
+          {
+            changeRequests: [prAwaiting],
+            checklistVerifiedCount: 1,
+            checklistTotalCount: 4,
+          },
+        ),
+      ],
+      todayIso: "2026-11-29",
+    });
+    expect(healthy.healthScore).toBe(81);
+    expect(healthy.healthGrade).toBe("healthy");
   });
 });

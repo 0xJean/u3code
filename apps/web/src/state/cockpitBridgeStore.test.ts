@@ -168,6 +168,9 @@ function resetStoreState() {
 
 describe("parseCockpitSection", () => {
   it("accepts every valid cockpit section and trims whitespace", () => {
+    expect(COCKPIT_SECTIONS.indexOf("insights")).toBe(COCKPIT_SECTIONS.indexOf("overview") + 1);
+    expect(parseCockpitSection("insights")).toBe("insights");
+    expect(parseCockpitSection("  insights  ")).toBe("insights");
     for (const section of COCKPIT_SECTIONS) {
       expect(parseCockpitSection(section)).toBe(section);
       expect(parseCockpitSection(`  ${section}  `)).toBe(section);
@@ -239,6 +242,24 @@ describe("validateCockpitRouteSearch and buildCockpitSearch", () => {
       workItemId: "wi_1",
       projectId: "prj_1",
     });
+
+    expect(
+      validateCockpitRouteSearch({
+        section: " insights ",
+        projectId: "prj_1",
+      }),
+    ).toEqual({
+      section: "insights",
+      workItemId: undefined,
+      projectId: "prj_1",
+    });
+
+    expect(
+      buildCockpitSearch({
+        section: "insights",
+        workItemId: "  ",
+      }),
+    ).toEqual({ section: "insights" });
 
     expect(buildCockpitSearch({})).toEqual({});
   });

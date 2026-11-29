@@ -1,4 +1,5 @@
 import {
+  computeCockpitInsights,
   computeCycleProgress,
   computeMilestoneProgress,
   computeTeamVelocity,
@@ -10,6 +11,7 @@ import {
   type ChangeRequestAudit,
   type CockpitOverview,
   type CockpitWorkItemCard,
+  type DeliveryHealthGrade,
   type MilestoneTone,
   type ProjectCycle,
   type ProjectMilestone,
@@ -27,6 +29,7 @@ import {
   AtSignIcon,
   CalendarClockIcon,
   CalendarRangeIcon,
+  ChartNoAxesColumnIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -74,6 +77,7 @@ export type OverviewDeliverySubView =
 
 export type OverviewNavigationSection =
   | "overview"
+  | "insights"
   | "triage_inbox"
   | "docs_rules"
   | "roadmap"
@@ -659,6 +663,50 @@ function projectUpdateHealthLabel(
   }
 }
 
+function insightsHealthStrokeClass(grade: DeliveryHealthGrade): string {
+  switch (grade) {
+    case "excellent":
+      return "stroke-success";
+    case "healthy":
+      return "stroke-primary";
+    case "watch":
+      return "stroke-warning";
+    case "critical":
+      return "stroke-destructive";
+  }
+}
+
+function insightsHealthBadgeVariant(
+  grade: DeliveryHealthGrade,
+): "success" | "info" | "warning" | "error" {
+  switch (grade) {
+    case "excellent":
+      return "success";
+    case "healthy":
+      return "info";
+    case "watch":
+      return "warning";
+    case "critical":
+      return "error";
+  }
+}
+
+function insightsHealthGradeLabel(
+  grade: DeliveryHealthGrade,
+  gt: ReturnType<typeof useGT>,
+): string {
+  switch (grade) {
+    case "excellent":
+      return gt("Excellent");
+    case "healthy":
+      return gt("Healthy");
+    case "watch":
+      return gt("Needs Watch");
+    case "critical":
+      return gt("At Risk");
+  }
+}
+
 export function CockpitOverviewTab({
   overview,
   reviewItems,
@@ -684,6 +732,7 @@ export function CockpitOverviewTab({
     }
     switch (section) {
       case "overview":
+      case "insights":
         return;
       case "triage_inbox":
       case "docs_rules":
@@ -1156,6 +1205,46 @@ export function CockpitOverviewTab({
     featuredCycleStartLabel && featuredCycleEndLabel
       ? `${featuredCycleStartLabel} – ${featuredCycleEndLabel}`
       : null;
+
+  const cockpitInsights = activeProject
+    ? computeCockpitInsights({
+        project: activeProject,
+        cards,
+        reviewItems,
+        releases,
+      })
+    : null;
+  const insightsHealthScore = cockpitInsights?.healthScore ?? 0;
+  const healthRingRadius = 19;
+  const healthRingCircumference = 2 * Math.PI * healthRingRadius;
+  const healthRingDashOffset =
+    healthRingCircumference * (1 - Math.max(0, Math.min(100, insightsHealthScore)) / 100);
+
+  let workMixFeatureCount = 0;
+  let workMixBugCount = 0;
+  let workMixTechDebtCount = 0;
+  if (cockpitInsights) {
+    for (const entry of cockpitInsights.workMix) {
+      if (entry.itemType === "feature") {
+        workMixFeatureCount += entry.items;
+      } else if (entry.itemType === "bug") {
+        workMixBugCount += entry.items;
+      } else {
+        workMixTechDebtCount += entry.items;
+      }
+    }
+  }
+  const workMixTotal = workMixFeatureCount + workMixBugCount + workMixTechDebtCount;
+  const workMixFeatureWidth = workMixTotal > 0 ? (workMixFeatureCount / workMixTotal) * 100 : 0;
+  const workMixBugWidth = workMixTotal > 0 ? (workMixBugCount / workMixTotal) * 100 : 0;
+  const workMixTechDebtWidth = workMixTotal > 0 ? (workMixTechDebtCount / workMixTotal) * 100 : 0;
+  const workMixFeaturePct =
+    workMixTotal > 0 ? Math.round((workMixFeatureCount / workMixTotal) * 100) : 0;
+  const workMixBugPct = workMixTotal > 0 ? Math.round((workMixBugCount / workMixTotal) * 100) : 0;
+  const workMixTechDebtPct =
+    workMixTotal > 0 && workMixTechDebtCount > 0
+      ? Math.max(1, 100 - workMixFeaturePct - workMixBugPct)
+      : 0;
 
   return (
     <div className="space-y-6">
@@ -1797,7 +1886,7 @@ export function CockpitOverviewTab({
       ) : null}
 
       {activeProject ? (
-        <section aria-label={gt("Delivery Health")}>
+        <section aria-label={gt("Delivery Health")} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <button
               className="group flex min-w-0 cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-border/60 bg-linear-to-b from-card/85 to-card/45 p-4 text-left shadow-xs ring-1 ring-inset ring-foreground/5 transition-colors hover:border-border hover:from-card/95 hover:to-card/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -2130,6 +2219,164 @@ export function CockpitOverviewTab({
               </div>
             </button>
           </div>
+
+          {cockpitInsights ? (
+            <div className="flex flex-col gap-3.5 rounded-2xl border border-border/60 bg-linear-to-b from-card/85 to-card/45 px-4 py-3.5 shadow-xs ring-1 ring-inset ring-foreground/5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <div className="relative inline-flex size-12 shrink-0 items-center justify-center">
+                  <svg aria-hidden="true" className="size-12 -rotate-90" viewBox="0 0 48 48">
+                    <circle
+                      className="stroke-muted/65"
+                      cx="24"
+                      cy="24"
+                      fill="none"
+                      r={healthRingRadius}
+                      strokeWidth="4"
+                    />
+                    <circle
+                      className={insightsHealthStrokeClass(cockpitInsights.healthGrade)}
+                      cx="24"
+                      cy="24"
+                      fill="none"
+                      r={healthRingRadius}
+                      strokeDasharray={healthRingCircumference}
+                      strokeDashoffset={healthRingDashOffset}
+                      strokeLinecap="round"
+                      strokeWidth="4"
+                    />
+                  </svg>
+                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-xs font-semibold tracking-tight text-foreground tabular-nums">
+                    {cockpitInsights.healthScore}
+                  </span>
+                </div>
+
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      <T>Executive Data Cockpit</T>
+                    </span>
+                    <Badge
+                      size="sm"
+                      variant={insightsHealthBadgeVariant(cockpitInsights.healthGrade)}
+                    >
+                      {insightsHealthGradeLabel(cockpitInsights.healthGrade, gt)}
+                    </Badge>
+                  </div>
+                  <div className="truncate text-2xs text-muted-foreground tabular-nums">
+                    <T>
+                      Delivery health <Var>{cockpitInsights.healthScore}</Var>/100
+                    </T>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center lg:max-w-lg lg:px-2">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-2xs">
+                    <span className="font-medium text-muted-foreground">
+                      <T>Work Mix</T>
+                    </span>
+                    {workMixTotal > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2.5 text-muted-foreground tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <span aria-hidden className="size-1.5 rounded-full bg-primary" />
+                          <T>
+                            Feature <Var>{workMixFeaturePct}</Var>%
+                          </T>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span aria-hidden className="size-1.5 rounded-full bg-destructive" />
+                          <T>
+                            Bug <Var>{workMixBugPct}</Var>%
+                          </T>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span aria-hidden className="size-1.5 rounded-full bg-info" />
+                          <T>
+                            Tech Debt <Var>{workMixTechDebtPct}</Var>%
+                          </T>
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground/80">
+                        <T>No work items yet</T>
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    aria-hidden
+                    className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted/55"
+                  >
+                    {workMixFeatureWidth > 0 ? (
+                      <span
+                        className="h-full bg-primary"
+                        style={{ width: `${workMixFeatureWidth}%` }}
+                      />
+                    ) : null}
+                    {workMixBugWidth > 0 ? (
+                      <span
+                        className="h-full bg-destructive"
+                        style={{ width: `${workMixBugWidth}%` }}
+                      />
+                    ) : null}
+                    {workMixTechDebtWidth > 0 ? (
+                      <span
+                        className="h-full bg-info"
+                        style={{ width: `${workMixTechDebtWidth}%` }}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+
+                <span aria-hidden className="hidden h-8 w-px shrink-0 bg-border/50 sm:block" />
+
+                <div className="flex shrink-0 items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:gap-0.5">
+                  <span className="text-2xs font-medium text-muted-foreground">
+                    <T>PR Pass Rate</T>
+                  </span>
+                  <div className="flex items-baseline gap-1.5 tabular-nums">
+                    <span
+                      className={cn(
+                        "font-mono text-sm font-semibold",
+                        cockpitInsights.prQuality.passRatePct >= 85
+                          ? "text-success-foreground"
+                          : cockpitInsights.prQuality.passRatePct >= 60
+                            ? "text-warning-foreground"
+                            : "text-destructive",
+                      )}
+                    >
+                      {cockpitInsights.prQuality.passRatePct}%
+                    </span>
+                    <span className="text-2xs text-muted-foreground">
+                      {cockpitInsights.prQuality.total === 0 ? (
+                        <T>No PRs audited</T>
+                      ) : cockpitInsights.prQuality.blocked > 0 ? (
+                        <T>
+                          <Var>{cockpitInsights.prQuality.blocked}</Var> blocked
+                        </T>
+                      ) : (
+                        <T>
+                          <Var>
+                            {cockpitInsights.prQuality.cleanReady +
+                              cockpitInsights.prQuality.awaitingHuman}
+                          </Var>
+                          /<Var>{cockpitInsights.prQuality.total}</Var> passing
+                        </T>
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="shrink-0">
+                <Button size="sm" variant="outline" onClick={() => go("insights")}>
+                  <ChartNoAxesColumnIcon />
+                  <T>Open Data Cockpit</T>
+                  <ArrowRightIcon />
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
