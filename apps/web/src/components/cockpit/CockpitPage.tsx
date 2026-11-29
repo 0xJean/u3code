@@ -15,6 +15,7 @@ import {
   readWorkItemLifecycle,
   resolveLatestGateApprovals,
   resolveWorkItemSchedule,
+  selectInjectedStandards,
   standardGitHubLabels,
   type AgileHorizon,
   type AssigneeType,
@@ -36,27 +37,34 @@ import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  BookOpenIcon,
   BotIcon,
+  CompassIcon,
   FileTextIcon,
   FlagIcon,
   GanttChartIcon,
+  InboxIcon,
   KanbanIcon,
   ListIcon,
   LogOutIcon,
   MapIcon,
+  MessageSquareIcon,
   PackageCheckIcon,
+  PanelLeftIcon,
   PlusIcon,
   RepeatIcon,
   RotateCcwIcon,
+  ScrollTextIcon,
   SearchIcon,
   ServerIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
   UserIcon,
+  UsersIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
@@ -107,6 +115,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { CockpitBoardTab } from "./CockpitBoardTab";
 import { CockpitConnectCard } from "./CockpitConnectCard";
 import { CockpitCyclesView } from "./CockpitCyclesView";
+import { CockpitDocsRulesView } from "./CockpitDocsRulesView";
 import { CockpitGanttView } from "./CockpitGanttView";
 import { CockpitMembersTab } from "./CockpitMembersTab";
 import { CockpitMemoryTab } from "./CockpitMemoryTab";
@@ -126,21 +135,42 @@ import {
   CockpitStatusDot,
   CockpitSurface,
   CockpitSurfaceRow,
-  CockpitUnderlineTab,
-  CockpitUnderlineTabs,
   type CockpitTone,
 } from "./CockpitPrimitives";
 import { CockpitPullRequestPane } from "./CockpitPullRequestPane";
 import { CockpitReleasesTab } from "./CockpitReleasesTab";
 import { CockpitRoadmapView } from "./CockpitRoadmapView";
 import { CockpitSettingsTab, type SetupSection } from "./CockpitSettingsTab";
-import { CockpitSwarmAvatar, deriveTeamRoster, type CockpitTeamMember } from "./CockpitSwarmAvatar";
+import {
+  CockpitSwarmAvatar,
+  deriveTeamRoster,
+  isWorkItemDoneStage,
+  type CockpitTeamMember,
+} from "./CockpitSwarmAvatar";
+import { CockpitTriageInboxView } from "./CockpitTriageInboxView";
 import { CockpitTriageTab } from "./CockpitTriageTab";
 import { WorkItemDetailDialog } from "./WorkItemDetailDialog";
 import { formatCockpitCommandError } from "./cockpitError";
-import { buildPrdGenerationPrompt, pickMatchingWorkspaceProject } from "./workItemPrompt";
+import {
+  buildLandingRecapPrompt,
+  buildPrdGenerationPrompt,
+  pickMatchingWorkspaceProject,
+} from "./workItemPrompt";
 
-type CockpitTab = "overview" | "board" | "members" | "delivery" | "memory" | "setup";
+export type CockpitSection =
+  | "overview"
+  | "triage_inbox"
+  | "docs_rules"
+  | "roadmap"
+  | "cycles"
+  | "kanban"
+  | "gantt"
+  | "pr_reviews"
+  | "releases"
+  | "recaps"
+  | "board"
+  | "members"
+  | "settings";
 type DeliverySubTab = "cycles" | "roadmap" | "kanban" | "gantt" | "triage" | "releases";
 type BoardViewMode = "board" | "list";
 type BoardFilter = "all" | "blocked" | "has_pr";
@@ -495,11 +525,11 @@ export function CockpitPage() {
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const localProjects = useProjects();
   const handleNewThread = useNewThreadHandler();
-  const [activeTab, setActiveTab] = useState<CockpitTab>("overview");
+  const [activeSection, setActiveSection] = useState<CockpitSection>("overview");
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const [setupInitialSection, setSetupInitialSection] = useState<SetupSection>("overview");
   const [setupSectionVersion, setSetupSectionVersion] = useState(0);
   const [chosenIntakeLocalProjectKey, setChosenIntakeLocalProjectKey] = useState("");
-  const [deliverySubTab, setDeliverySubTab] = useState<DeliverySubTab>("kanban");
   const [boardView, setBoardView] = useState<BoardViewMode>("board");
   const [boardFilter, setBoardFilter] = useState<BoardFilter>("all");
   const [boardSearch, setBoardSearch] = useState("");
@@ -714,7 +744,7 @@ export function CockpitPage() {
         if (res.value.connected && firstWorkspaceId) {
           void loadCockpitData(envId, firstWorkspaceId, "");
         } else if (res.value.connected && !firstWorkspaceId) {
-          setActiveTab("setup");
+          setActiveSection("settings");
         }
       } else {
         setErrorMessage(formatCockpitCommandError(res, gt("Failed to inspect Team Hub status.")));
@@ -731,6 +761,78 @@ export function CockpitPage() {
       cancelled = true;
     };
   }, [primaryEnvironmentId]);
+
+  const openCreateDialog = (opts?: {
+    readonly stageId?: string | null;
+    readonly cycleId?: string | null;
+    readonly milestoneId?: string | null;
+    readonly horizon?: AgileHorizon | null;
+    readonly storyPoints?: number | null;
+  }) => {
+    const today = todayLocalIsoDate();
+    const projectCycles = overview?.project?.workflowConfig.cycles ?? [];
+    const projectMilestones = overview?.project?.workflowConfig.milestones ?? [];
+    const matchedCycle = opts?.cycleId
+      ? (projectCycles.find((cycle) => cycle.id === opts.cycleId) ?? null)
+      : null;
+    const matchedMilestone = opts?.milestoneId
+      ? (projectMilestones.find((milestone) => milestone.id === opts.milestoneId) ?? null)
+      : null;
+    setNewPlannedStartAt(matchedCycle?.startDate ?? today);
+    setNewDueAt(
+      matchedCycle?.endDate ??
+        (matchedMilestone?.targetDate && matchedMilestone.targetDate >= today
+          ? matchedMilestone.targetDate
+          : addDaysIsoDate(today, 5)),
+    );
+    setNewItemInitialStage(opts?.stageId ?? null);
+    setNewCycleId(opts?.cycleId ?? "");
+    setNewMilestoneId(opts?.milestoneId ?? "");
+    setNewHorizon(opts?.horizon ?? matchedMilestone?.horizon ?? null);
+    setNewStoryPoints(opts?.storyPoints ?? null);
+    setCreateDialogOpen(true);
+  };
+
+  const handleGlobalKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (event.key.toLowerCase() !== "c") return;
+    const connectedNow = Boolean(
+      primaryEnvironmentId && statusLoadedForEnv === primaryEnvironmentId && status?.connected,
+    );
+    if (!connectedNow || !selectedProjectId || createDialogOpen || selectedWorkItemId !== null) {
+      return;
+    }
+    const target = event.target;
+    if (target instanceof HTMLElement) {
+      const tag = target.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable ||
+        target.closest("[contenteditable='true']") !== null
+      ) {
+        return;
+      }
+    }
+    if (document.querySelector("[role='dialog']") !== null) {
+      return;
+    }
+    event.preventDefault();
+    openCreateDialog();
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Sync global Linear-style 'c' shortcut to open New Work Item dialog when focus is not inside an editable field.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      handleGlobalKeyDown(event);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   const loadingStatus =
     primaryEnvironmentId !== null && statusLoadedForEnv !== primaryEnvironmentId;
@@ -764,10 +866,10 @@ export function CockpitPage() {
     handleResetDeliveryFilters();
     handleCloseChangeRequest();
     if (primaryEnvironmentId && nextStatus.connected && firstWorkspaceId) {
-      setActiveTab("overview");
+      setActiveSection("overview");
       void loadCockpitData(primaryEnvironmentId, firstWorkspaceId, "");
     } else if (nextStatus.connected && !firstWorkspaceId) {
-      setActiveTab("setup");
+      setActiveSection("settings");
     }
   };
 
@@ -854,37 +956,6 @@ export function CockpitPage() {
         type: "error",
       });
     }
-  };
-
-  const openCreateDialog = (opts?: {
-    readonly stageId?: string | null;
-    readonly cycleId?: string | null;
-    readonly milestoneId?: string | null;
-    readonly horizon?: AgileHorizon | null;
-    readonly storyPoints?: number | null;
-  }) => {
-    const today = todayLocalIsoDate();
-    const projectCycles = overview?.project?.workflowConfig.cycles ?? [];
-    const projectMilestones = overview?.project?.workflowConfig.milestones ?? [];
-    const matchedCycle = opts?.cycleId
-      ? (projectCycles.find((cycle) => cycle.id === opts.cycleId) ?? null)
-      : null;
-    const matchedMilestone = opts?.milestoneId
-      ? (projectMilestones.find((milestone) => milestone.id === opts.milestoneId) ?? null)
-      : null;
-    setNewPlannedStartAt(matchedCycle?.startDate ?? today);
-    setNewDueAt(
-      matchedCycle?.endDate ??
-        (matchedMilestone?.targetDate && matchedMilestone.targetDate >= today
-          ? matchedMilestone.targetDate
-          : addDaysIsoDate(today, 5)),
-    );
-    setNewItemInitialStage(opts?.stageId ?? null);
-    setNewCycleId(opts?.cycleId ?? "");
-    setNewMilestoneId(opts?.milestoneId ?? "");
-    setNewHorizon(opts?.horizon ?? matchedMilestone?.horizon ?? null);
-    setNewStoryPoints(opts?.storyPoints ?? null);
-    setCreateDialogOpen(true);
   };
 
   const handleUpdateSchedule = async (
@@ -1098,7 +1169,7 @@ export function CockpitPage() {
   }) => {
     setPendingMentionHandle(opts?.mentionHandle ?? null);
     setPendingFilterHandle(opts?.filterHandle ?? null);
-    setActiveTab("board");
+    setActiveSection("board");
   };
 
   const handleMentionMember = (handle: string) => {
@@ -1114,9 +1185,18 @@ export function CockpitPage() {
     setPendingFilterHandle(null);
   };
 
+  const handleNavigateSection = (section: CockpitSection) => {
+    setActiveSection(section);
+  };
+
   const handleNavigateDelivery = (subView: DeliverySubTab) => {
-    setDeliverySubTab(subView);
-    setActiveTab("delivery");
+    setActiveSection(subView === "triage" ? "pr_reviews" : subView);
+  };
+
+  const handleRefreshCockpit = () => {
+    if (primaryEnvironmentId && selectedWorkspaceId) {
+      void loadCockpitData(primaryEnvironmentId, selectedWorkspaceId, selectedProjectId);
+    }
   };
 
   const activeProject = overview?.project ?? null;
@@ -1126,10 +1206,17 @@ export function CockpitPage() {
   const milestones = activeProject?.workflowConfig.milestones ?? [];
   const activeCycle = cycles.find((cycle) => cycle.status === "active") ?? null;
   const allCards = overview?.cards ?? [];
-  const activeCycleCardCount = activeCycle
-    ? allCards.filter((card) => readWorkItemLifecycle(card.workItem).cycleId === activeCycle.id)
-        .length
-    : 0;
+  const doneStageIds = new Set(
+    stages
+      .filter((stage) => stage.category === "done" || stage.category === "cancelled")
+      .map((stage) => stage.id),
+  );
+  const earlyStageIds = new Set(
+    stages.filter((stage) => stage.category === "backlog").map((stage) => stage.id),
+  );
+  const isCardDone = (card: CockpitWorkItemCard) =>
+    doneStageIds.has(card.workItem.stage) || isWorkItemDoneStage(card.workItem.stage);
+  const activeWorkItemsCount = allCards.filter((card) => !isCardDone(card)).length;
   const effectiveCycleFilter =
     boardCycleFilter === "all" ||
     boardCycleFilter === "backlog" ||
@@ -1173,6 +1260,39 @@ export function CockpitPage() {
     boardAssigneeFilter === "mine" ||
     (currentUserId !== null && boardAssigneeFilter === `human:${currentUserId}`);
   const reviewItems = reviewQueue?.items ?? [];
+  const orphanChangeRequests =
+    overview?.orphanChangeRequests ?? reviewItems.filter((cr) => !cr.workItemId);
+  const untriagedCardsCount = allCards.filter((card) => {
+    if (isCardDone(card)) return false;
+    const lifecycle = readWorkItemLifecycle(card.workItem);
+    const isDeferred = lifecycle.roadmapHorizon === "later" && !lifecycle.cycleId;
+    if (isDeferred) return false;
+    const isUnscheduled = !lifecycle.cycleId && !lifecycle.milestoneId;
+    const isEarlyMissingPrd =
+      lifecycle.prdStatus === "none" && earlyStageIds.has(card.workItem.stage);
+    const isUnassigned = card.workItem.assigneeType === "unassigned";
+    return isUnscheduled || isEarlyMissingPrd || isUnassigned;
+  }).length;
+  const triageInboxCount = untriagedCardsCount + orphanChangeRequests.length;
+  const activeInjectedRulesCount = selectInjectedStandards(
+    activeProject?.workflowConfig.standards,
+    "landing_recap",
+  ).length;
+  const activePrdRuleCount = selectInjectedStandards(
+    activeProject?.workflowConfig.standards,
+    "prototype",
+  ).length;
+  const blockingPrCount = reviewItems.filter(
+    (cr) =>
+      cr.triageBucket === "bot_blocked" ||
+      cr.triageBucket === "ci_blocked" ||
+      cr.automatedReview.status === "blocking",
+  ).length;
+  const activeReleaseCount = releases.filter(
+    (entry) => entry.release.status !== "released" && entry.release.status !== "rolled_back",
+  ).length;
+  const recapsTotalCount =
+    (activeProject?.workflowConfig.projectUpdates?.length ?? 0) + (digests?.digests.length ?? 0);
   const roster = deriveTeamRoster({
     members,
     cards: allCards,
@@ -1181,9 +1301,6 @@ export function CockpitPage() {
     currentUserId,
     resolve: resolveMessage,
   });
-  const deliveryOpenCount = overview
-    ? overview.metrics.activeWorkItems + overview.metrics.orphanChangeRequests
-    : reviewItems.length;
 
   const selectedWorkspace =
     status?.me?.workspaces.find((ws) => ws.id === selectedWorkspaceId) ?? null;
@@ -1194,12 +1311,27 @@ export function CockpitPage() {
     if (!selectedChangeRequestId) return null;
     const fromQueue = reviewItems.find((cr) => cr.id === selectedChangeRequestId);
     if (fromQueue) return fromQueue;
+    const fromOrphans = orphanChangeRequests.find((cr) => cr.id === selectedChangeRequestId);
+    if (fromOrphans) return fromOrphans;
     for (const card of allCards) {
       const fromCard = card.changeRequests.find((cr) => cr.id === selectedChangeRequestId);
       if (fromCard) return fromCard;
     }
     return fallbackChangeRequest?.id === selectedChangeRequestId ? fallbackChangeRequest : null;
   })();
+
+  const handleOpenChangeRequestById = (crId: string) => {
+    const matched =
+      reviewItems.find((cr) => cr.id === crId) ??
+      orphanChangeRequests.find((cr) => cr.id === crId) ??
+      allCards.flatMap((card) => card.changeRequests).find((cr) => cr.id === crId) ??
+      null;
+    if (matched) {
+      handleOpenChangeRequest(matched);
+    } else {
+      setSelectedChangeRequestId(crId);
+    }
+  };
 
   const handleLiveHubEvent = (_event: HubWsEvent) => {
     setLiveRefreshCount((count) => count + 1);
@@ -1212,12 +1344,12 @@ export function CockpitPage() {
   const isPullRequestPaneOpen = Boolean(
     isConnected && primaryEnvironmentId && selectedChangeRequest,
   );
-  const isWideDeliveryView =
-    activeTab === "delivery" &&
-    (deliverySubTab === "gantt" ||
-      deliverySubTab === "roadmap" ||
-      deliverySubTab === "cycles" ||
-      (deliverySubTab === "kanban" && boardView === "board"));
+  const isWideSection =
+    activeSection === "gantt" ||
+    activeSection === "roadmap" ||
+    activeSection === "cycles" ||
+    activeSection === "docs_rules" ||
+    (activeSection === "kanban" && boardView === "board");
   const selectedCycleFilter =
     effectiveCycleFilter !== "all" && effectiveCycleFilter !== "backlog"
       ? (cycles.find((cycle) => cycle.id === effectiveCycleFilter) ?? null)
@@ -1241,6 +1373,176 @@ export function CockpitPage() {
     localProjects.find(
       (proj) => `${proj.environmentId}:${proj.id}` === chosenIntakeLocalProjectKey,
     ) ?? matchedIntakeProject;
+
+  const handleLaunchPrdForItem = (card: CockpitWorkItemCard) => {
+    const targetLocalProject = selectedIntakeProject;
+    if (!targetLocalProject) {
+      toastManager.add({
+        title: gt("Add a local repository in the sidebar to launch AI PRD threads."),
+        type: "info",
+      });
+      setSelectedWorkItemId(card.workItem.id);
+      return;
+    }
+    const prompt = buildPrdGenerationPrompt({
+      workItem: card.workItem,
+      project: activeProject,
+      memory,
+      repoFullName: overview?.repos[0]?.repoFullName ?? null,
+      locale,
+    });
+    void handleNewThread(scopeProjectRef(targetLocalProject.environmentId, targetLocalProject.id), {
+      prompt,
+    });
+  };
+
+  const handleLaunchLandingRecapThread = () => {
+    const targetLocalProject = selectedIntakeProject;
+    if (!targetLocalProject) {
+      toastManager.add({
+        title: gt("Add a local repository in the sidebar to launch an AI Landing Recap thread."),
+        type: "info",
+      });
+      return;
+    }
+    const prompt = buildLandingRecapPrompt({
+      project: activeProject,
+      cards: allCards,
+      releases,
+      memory,
+      repoFullName: overview?.repos[0]?.repoFullName ?? null,
+      locale,
+    });
+    void handleNewThread(scopeProjectRef(targetLocalProject.environmentId, targetLocalProject.id), {
+      prompt,
+    });
+  };
+
+  const navGroups: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly items: ReadonlyArray<{
+      readonly id: CockpitSection;
+      readonly label: string;
+      readonly icon: ReactNode;
+      readonly badge?: number | string | undefined;
+      readonly dotTone?: CockpitTone | undefined;
+      readonly badgeEmphasis?: "primary" | "success" | "error" | undefined;
+    }>;
+  }> = [
+    {
+      id: "workspace",
+      label: gt("Workspace", { $context: "cockpit navigation group" }),
+      items: [
+        {
+          id: "overview",
+          label: gt("Overview", { $context: "team cockpit overview tab" }),
+          icon: <CompassIcon />,
+        },
+        {
+          id: "triage_inbox",
+          label: gt("Triage Inbox"),
+          icon: <InboxIcon />,
+          badge: triageInboxCount > 0 ? triageInboxCount : undefined,
+          badgeEmphasis: triageInboxCount > 0 ? "primary" : undefined,
+        },
+      ],
+    },
+    {
+      id: "plan_standards",
+      label: gt("Plan & Standards", { $context: "cockpit navigation group" }),
+      items: [
+        {
+          id: "docs_rules",
+          label: gt("Docs & Rules"),
+          icon: <BookOpenIcon />,
+          badge: activeInjectedRulesCount > 0 ? activeInjectedRulesCount : undefined,
+          dotTone: activeInjectedRulesCount > 0 ? "success" : undefined,
+        },
+        {
+          id: "roadmap",
+          label: gt("Roadmap"),
+          icon: <MapIcon />,
+          badge: milestones.length > 0 ? milestones.length : undefined,
+        },
+        {
+          id: "cycles",
+          label: gt("Cycles"),
+          icon: <RepeatIcon />,
+          badge: activeCycle
+            ? `C${activeCycle.number}`
+            : cycles.length > 0
+              ? cycles.length
+              : undefined,
+          dotTone: activeCycle ? "success" : undefined,
+          badgeEmphasis: activeCycle ? "success" : undefined,
+        },
+      ],
+    },
+    {
+      id: "build_ship",
+      label: gt("Build & Ship", { $context: "cockpit navigation group" }),
+      items: [
+        {
+          id: "kanban",
+          label: gt("Board", { $context: "work items kanban board view" }),
+          icon: <KanbanIcon />,
+          badge: activeWorkItemsCount > 0 ? activeWorkItemsCount : undefined,
+        },
+        {
+          id: "gantt",
+          label: gt("Timeline"),
+          icon: <GanttChartIcon />,
+        },
+        {
+          id: "pr_reviews",
+          label: gt("PR Reviews"),
+          icon: <PullRequestGlyph.pullRequest />,
+          badge: reviewItems.length > 0 ? reviewItems.length : undefined,
+          dotTone: blockingPrCount > 0 ? "error" : reviewItems.length > 0 ? "warning" : undefined,
+          badgeEmphasis: blockingPrCount > 0 ? "error" : undefined,
+        },
+        {
+          id: "releases",
+          label: gt("Releases"),
+          icon: <PackageCheckIcon />,
+          badge: activeReleaseCount > 0 ? activeReleaseCount : undefined,
+        },
+      ],
+    },
+    {
+      id: "recaps_team",
+      label: gt("Recaps & Team", { $context: "cockpit navigation group" }),
+      items: [
+        {
+          id: "recaps",
+          label: gt("Landing Recaps"),
+          icon: <ScrollTextIcon />,
+          badge: recapsTotalCount > 0 ? recapsTotalCount : undefined,
+        },
+        {
+          id: "board",
+          label: gt("Team Board"),
+          icon: <MessageSquareIcon />,
+          badge: boardMessages.length > 0 ? boardMessages.length : undefined,
+        },
+        {
+          id: "members",
+          label: gt("Members"),
+          icon: <UsersIcon />,
+          badge: roster.length > 0 ? roster.length : undefined,
+        },
+        {
+          id: "settings",
+          label: gt("Settings"),
+          icon: <SlidersHorizontalIcon />,
+        },
+      ],
+    },
+  ];
+
+  const allNavItems = navGroups.flatMap((group) => group.items);
+  const activeNavItem = allNavItems.find((item) => item.id === activeSection) ?? allNavItems[0];
   const memberSelectOptions = members.map((member) => ({
     value: `human:${member.userId}`,
     handle: resolveMemberHandle(member, roster),
@@ -1296,6 +1598,36 @@ export function CockpitPage() {
         electron={isElectron}
       >
         <div className="flex min-w-0 items-center gap-2.5">
+          {isConnected ? (
+            <div className="hidden [-webkit-app-region:no-drag] md:inline-flex">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      aria-label={
+                        railCollapsed
+                          ? gt("Expand cockpit navigation")
+                          : gt("Collapse cockpit navigation")
+                      }
+                      aria-pressed={!railCollapsed}
+                      data-pressed={!railCollapsed ? "" : undefined}
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      onClick={() => setRailCollapsed((prev) => !prev)}
+                    />
+                  }
+                >
+                  <PanelLeftIcon />
+                </TooltipTrigger>
+                <TooltipPopup>
+                  {railCollapsed
+                    ? gt("Expand cockpit navigation")
+                    : gt("Collapse cockpit navigation")}
+                </TooltipPopup>
+              </Tooltip>
+            </div>
+          ) : null}
+
           <WorkspaceBreadcrumb ariaLabel={gt("Team Cockpit")}>
             <WorkspaceBreadcrumbItem current>
               <h1 className="truncate font-medium text-foreground">
@@ -1377,6 +1709,40 @@ export function CockpitPage() {
 
         {isConnected && status?.me ? (
           <div className="ml-auto flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
+            {hasActiveBlockers && overview ? (
+              <div className="mr-1 hidden shrink-0 items-center gap-1.5 lg:flex">
+                {overview.metrics.blockedWorkItems > 0 ? (
+                  <CockpitStatPill
+                    active={activeSection === "kanban" && boardFilter === "blocked"}
+                    label={<T>Blocked</T>}
+                    tone="error"
+                    value={overview.metrics.blockedWorkItems}
+                    onClick={() => {
+                      setActiveSection("kanban");
+                      setBoardFilter("blocked");
+                      setBoardSearch("");
+                      setBoardAssigneeFilter("all");
+                      setBoardPriorityFilter("all");
+                      setBoardCycleFilter("all");
+                      setBoardMilestoneFilter("all");
+                    }}
+                  />
+                ) : null}
+                {overview.metrics.botBlockedChangeRequests > 0 ? (
+                  <CockpitStatPill
+                    active={activeSection === "pr_reviews" && triageFilter === "blocked"}
+                    label={<T>Bot Blocked</T>}
+                    tone="error"
+                    value={overview.metrics.botBlockedChangeRequests}
+                    onClick={() => {
+                      setActiveSection("pr_reviews");
+                      setTriageFilter("blocked");
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+
             <span className="mr-1 inline-flex shrink-0 items-center gap-1.5 text-2xs font-medium text-muted-foreground">
               <CockpitStatusDot ring tone="success" />
               <T>Live</T>
@@ -1387,27 +1753,21 @@ export function CockpitPage() {
               disabled={loadingData}
               size="icon-xs"
               variant="ghost-muted"
-              onClick={() => {
-                if (primaryEnvironmentId) {
-                  void loadCockpitData(
-                    primaryEnvironmentId,
-                    selectedWorkspaceId,
-                    selectedProjectId,
-                  );
-                }
-              }}
+              onClick={handleRefreshCockpit}
             >
               <RefreshIcon refreshing={loadingData} />
             </Button>
 
             <Button
               aria-label={gt("Workspace Setup")}
-              aria-pressed={activeTab === "setup"}
-              data-pressed={activeTab === "setup" ? "" : undefined}
+              aria-pressed={activeSection === "settings"}
+              data-pressed={activeSection === "settings" ? "" : undefined}
               size="icon-xs"
               title={gt("Workspace Setup")}
               variant="ghost-muted"
-              onClick={() => setActiveTab(activeTab === "setup" ? "overview" : "setup")}
+              onClick={() =>
+                setActiveSection(activeSection === "settings" ? "overview" : "settings")
+              }
             >
               <SlidersHorizontalIcon />
             </Button>
@@ -1426,90 +1786,166 @@ export function CockpitPage() {
       </WorkspacePageHeader>
 
       {isConnected ? (
-        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-border/50 bg-background px-5 sm:px-6">
-          <CockpitUnderlineTabs label={gt("Team Cockpit views")}>
-            <CockpitUnderlineTab
-              active={activeTab === "overview"}
-              onClick={() => setActiveTab("overview")}
+        <div className="flex shrink-0 items-center gap-2 border-b border-border/50 bg-background px-4 py-2 md:hidden">
+          <div className="min-w-0 flex-1">
+            <Select
+              value={activeSection}
+              onValueChange={(value) => {
+                if (!value) return;
+                const matched = allNavItems.find((item) => item.id === value);
+                if (matched) setActiveSection(matched.id);
+              }}
             >
-              <T context="team cockpit overview tab">Overview</T>
-            </CockpitUnderlineTab>
-            <CockpitUnderlineTab
-              active={activeTab === "board"}
-              count={boardMessages.length}
-              onClick={() => setActiveTab("board")}
-            >
-              <T context="team collaboration message board tab">Board</T>
-            </CockpitUnderlineTab>
-            <CockpitUnderlineTab
-              active={activeTab === "members"}
-              count={roster.length}
-              onClick={() => setActiveTab("members")}
-            >
-              <T>Members</T>
-            </CockpitUnderlineTab>
-            <CockpitUnderlineTab
-              active={activeTab === "delivery"}
-              count={deliveryOpenCount > 0 ? deliveryOpenCount : undefined}
-              onClick={() => setActiveTab("delivery")}
-            >
-              <T>Delivery</T>
-            </CockpitUnderlineTab>
-            <CockpitUnderlineTab
-              active={activeTab === "memory"}
-              onClick={() => setActiveTab("memory")}
-            >
-              <T context="team cockpit project memory tab">Memory</T>
-            </CockpitUnderlineTab>
-          </CockpitUnderlineTabs>
-
-          {hasActiveBlockers && overview ? (
-            <div className="flex shrink-0 items-center gap-2 py-1.5">
-              {overview.metrics.blockedWorkItems > 0 ? (
-                <CockpitStatPill
-                  active={
-                    activeTab === "delivery" &&
-                    deliverySubTab === "kanban" &&
-                    boardFilter === "blocked"
-                  }
-                  label={<T>Blocked</T>}
-                  tone="error"
-                  value={overview.metrics.blockedWorkItems}
-                  onClick={() => {
-                    setActiveTab("delivery");
-                    setDeliverySubTab("kanban");
-                    setBoardFilter("blocked");
-                    setBoardSearch("");
-                    setBoardAssigneeFilter("all");
-                    setBoardPriorityFilter("all");
-                    setBoardCycleFilter("all");
-                    setBoardMilestoneFilter("all");
-                  }}
-                />
-              ) : null}
-              {overview.metrics.botBlockedChangeRequests > 0 ? (
-                <CockpitStatPill
-                  active={
-                    activeTab === "delivery" &&
-                    deliverySubTab === "triage" &&
-                    triageFilter === "blocked"
-                  }
-                  label={<T>Bot Blocked</T>}
-                  tone="error"
-                  value={overview.metrics.botBlockedChangeRequests}
-                  onClick={() => {
-                    setActiveTab("delivery");
-                    setDeliverySubTab("triage");
-                    setTriageFilter("blocked");
-                  }}
-                />
-              ) : null}
-            </div>
+              <SelectTrigger aria-label={gt("Team Cockpit views")} size="compact">
+                <SelectValue>
+                  {activeNavItem ? (
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <span
+                        aria-hidden
+                        className="inline-flex shrink-0 items-center [&_svg]:size-3.5"
+                      >
+                        {activeNavItem.icon}
+                      </span>
+                      <span className="truncate">{activeNavItem.label}</span>
+                      {activeNavItem.badge !== undefined ? (
+                        <span className="font-mono text-2xs tabular-nums text-muted-foreground">
+                          {activeNavItem.badge}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {allNavItems.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        aria-hidden
+                        className="inline-flex shrink-0 items-center [&_svg]:size-3.5"
+                      >
+                        {item.icon}
+                      </span>
+                      <span>{item.label}</span>
+                      {item.badge !== undefined ? (
+                        <span className="font-mono text-2xs tabular-nums text-muted-foreground">
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+          {selectedProjectId ? (
+            <Button size="compact" variant="default" onClick={() => openCreateDialog()}>
+              <PlusIcon />
+              <T>New Item</T>
+            </Button>
           ) : null}
         </div>
       ) : null}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
+        {isConnected && !railCollapsed ? (
+          <aside
+            aria-label={gt("Team Cockpit navigation")}
+            className="hidden w-56 shrink-0 flex-col overflow-y-auto border-r border-border/50 bg-card/25 md:flex"
+          >
+            <div className="border-b border-border/45 p-3">
+              <Button
+                className="w-full"
+                disabled={!selectedProjectId}
+                size="sm"
+                variant="outline"
+                onClick={() => openCreateDialog()}
+              >
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                  <PlusIcon />
+                  <span className="truncate">
+                    <T>New Work Item</T>
+                  </span>
+                </span>
+                <kbd className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded border border-border/65 bg-muted/60 px-1 font-mono text-2xs font-medium text-muted-foreground">
+                  C
+                </kbd>
+              </Button>
+            </div>
+
+            <nav className="flex-1 space-y-4 px-2.5 py-3">
+              {navGroups.map((group) => (
+                <div key={group.id} className="space-y-0.5">
+                  <div className="px-2 pb-1 text-2xs font-medium tracking-wider text-muted-foreground/75 uppercase">
+                    {group.label}
+                  </div>
+                  {group.items.map((item) => {
+                    const isActive = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        aria-current={isActive ? "page" : undefined}
+                        className={cn(
+                          "group relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          isActive
+                            ? "bg-accent/70 font-medium text-foreground"
+                            : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+                        )}
+                        type="button"
+                        onClick={() => setActiveSection(item.id)}
+                      >
+                        {isActive ? (
+                          <span
+                            aria-hidden
+                            className="absolute top-1.5 bottom-1.5 left-0.5 w-0.5 rounded-full bg-primary"
+                          />
+                        ) : null}
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "inline-flex shrink-0 items-center [&_svg]:size-3.5",
+                              isActive
+                                ? "text-foreground"
+                                : "text-muted-foreground/80 group-hover:text-foreground",
+                            )}
+                          >
+                            {item.icon}
+                          </span>
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badge !== undefined ? (
+                          <span className="inline-flex shrink-0 items-center gap-1.5">
+                            {item.dotTone ? <CockpitStatusDot tone={item.dotTone} /> : null}
+                            <span
+                              className={cn(
+                                "inline-flex min-w-4.5 items-center justify-center rounded-md px-1 py-0.5 font-mono text-2xs tabular-nums",
+                                item.badgeEmphasis === "error"
+                                  ? "bg-destructive/12 font-medium text-destructive"
+                                  : item.badgeEmphasis === "primary"
+                                    ? "bg-primary/12 font-medium text-primary"
+                                    : item.badgeEmphasis === "success"
+                                      ? "bg-success/12 font-medium text-success-foreground"
+                                      : isActive
+                                        ? "bg-background/80 text-foreground"
+                                        : "text-muted-foreground/80",
+                              )}
+                            >
+                              {item.badge}
+                            </span>
+                          </span>
+                        ) : item.dotTone ? (
+                          <CockpitStatusDot tone={item.dotTone} />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
+          </aside>
+        ) : null}
+
         <div className="scrollbar-gutter-both min-h-0 min-w-0 flex-1 overflow-y-auto">
           {!primaryEnvironmentId ? (
             <WorkspacePageContainer width="readable">
@@ -1548,19 +1984,21 @@ export function CockpitPage() {
                   ? "max-w-none px-5 py-5 sm:px-5"
                   : cn(
                       "py-6 pb-12",
-                      isWideDeliveryView &&
-                        (deliverySubTab === "roadmap" || deliverySubTab === "cycles"
+                      isWideSection &&
+                        (activeSection === "roadmap" ||
+                        activeSection === "cycles" ||
+                        activeSection === "docs_rules"
                           ? "max-w-6xl"
                           : "max-w-[1600px]"),
                     )
               }
-              width={isWideDeliveryView ? "expanded" : "readable"}
+              width={isWideSection ? "expanded" : "readable"}
             >
               {errorMessage ? (
                 <CockpitInlineAlert tone="error">{errorMessage}</CockpitInlineAlert>
               ) : null}
 
-              {activeTab === "overview" ? (
+              {activeSection === "overview" ? (
                 <CockpitOverviewTab
                   boardMessages={boardMessages}
                   overview={overview}
@@ -1569,119 +2007,101 @@ export function CockpitPage() {
                   roster={roster}
                   onNavigateBoard={handleNavigateBoard}
                   onNavigateDelivery={handleNavigateDelivery}
-                  onNavigateMembers={() => setActiveTab("members")}
+                  onNavigateMembers={() => setActiveSection("members")}
+                  onNavigateSection={handleNavigateSection}
                   onOpenChangeRequest={handleOpenChangeRequest}
                   {...(selectedProjectId ? { onOpenIntake: () => openCreateDialog() } : {})}
                   onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
                 />
               ) : null}
 
-              {activeTab === "board" ? (
-                <CockpitBoardTab
+              {activeSection === "triage_inbox" ? (
+                <CockpitTriageInboxView
                   cards={allCards}
-                  initialFilterHandle={pendingFilterHandle}
-                  initialMentionHandle={pendingMentionHandle}
-                  messages={boardMessages}
-                  posting={postingBoardMessage}
-                  reviewItems={reviewItems}
+                  environmentId={primaryEnvironmentId}
+                  orphanChangeRequests={orphanChangeRequests}
+                  project={activeProject}
                   roster={roster}
-                  onConsumeInitialDraft={handleConsumeInitialDraft}
-                  onOpenChangeRequest={handleOpenChangeRequest}
+                  stages={stages}
+                  onLaunchPrdForItem={handleLaunchPrdForItem}
+                  onOpenChangeRequest={handleOpenChangeRequestById}
+                  onOpenIntake={() => openCreateDialog()}
                   onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
-                  onPostMessage={handlePostBoardMessage}
+                  onRefresh={handleRefreshCockpit}
                 />
               ) : null}
 
-              {activeTab === "members" ? (
-                <CockpitMembersTab
-                  roster={roster}
-                  onFilterBoardByMember={handleFilterBoardByMember}
-                  onMentionMember={handleMentionMember}
-                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+              {activeSection === "docs_rules" ? (
+                <CockpitDocsRulesView
+                  authorName={status?.me?.user.displayName ?? null}
+                  environmentId={primaryEnvironmentId}
+                  project={activeProject}
+                  onOpenPromptSettings={() => {
+                    setSetupInitialSection("prompts");
+                    setSetupSectionVersion((v) => v + 1);
+                    setActiveSection("settings");
+                  }}
+                  onRefresh={handleRefreshCockpit}
                 />
               ) : null}
 
-              {activeTab === "delivery" ? (
+              {activeSection === "roadmap" ? (
+                <CockpitRoadmapView
+                  cards={allCards}
+                  environmentId={primaryEnvironmentId}
+                  project={activeProject}
+                  roster={roster}
+                  stages={stages}
+                  onOpenIntakeForMilestone={(milestoneId, horizon) =>
+                    openCreateDialog({ milestoneId, horizon })
+                  }
+                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onRefresh={handleRefreshCockpit}
+                />
+              ) : null}
+
+              {activeSection === "cycles" ? (
+                <CockpitCyclesView
+                  cards={allCards}
+                  environmentId={primaryEnvironmentId}
+                  project={activeProject}
+                  roster={roster}
+                  stages={stages}
+                  onOpenIntakeForCycle={(cycleId) =>
+                    openCreateDialog({
+                      cycleId,
+                      ...(cycleId ? { horizon: "now" as const } : {}),
+                    })
+                  }
+                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onRefresh={handleRefreshCockpit}
+                />
+              ) : null}
+
+              {activeSection === "kanban" || activeSection === "gantt" ? (
                 <div className="space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <ToggleGroup
-                      aria-label={gt("Delivery views")}
-                      size="segmented"
-                      value={[deliverySubTab]}
-                      variant="segmented"
-                      onValueChange={(next) => {
-                        const value = next[0];
-                        if (
-                          value === "roadmap" ||
-                          value === "cycles" ||
-                          value === "kanban" ||
-                          value === "gantt" ||
-                          value === "triage" ||
-                          value === "releases"
-                        ) {
-                          setDeliverySubTab(value);
-                        }
-                      }}
-                    >
-                      <Toggle value="roadmap">
-                        <MapIcon />
-                        <T>Roadmap</T>
-                        {milestones.length > 0 ? (
-                          <span className="font-mono text-2xs tabular-nums opacity-70">
-                            {milestones.length}
-                          </span>
-                        ) : null}
-                      </Toggle>
-                      <Toggle value="cycles">
-                        <RepeatIcon />
-                        <T>Cycles</T>
-                        {activeCycle ? (
-                          <span className="inline-flex items-center gap-1 font-mono text-2xs tabular-nums opacity-75">
-                            <CockpitStatusDot tone="success" />
-                            <span>{activeCycleCardCount}</span>
-                          </span>
-                        ) : cycles.length > 0 ? (
-                          <span className="font-mono text-2xs tabular-nums opacity-70">
-                            {cycles.length}
-                          </span>
-                        ) : null}
-                      </Toggle>
-                      <Toggle value="kanban">
-                        <KanbanIcon />
-                        <T>Board</T>
-                        {allCards.length > 0 ? (
-                          <span className="font-mono text-2xs tabular-nums opacity-70">
-                            {allCards.length}
-                          </span>
-                        ) : null}
-                      </Toggle>
-                      <Toggle value="gantt">
-                        <GanttChartIcon />
-                        <T>Timeline</T>
-                      </Toggle>
-                      <Toggle value="triage">
-                        <PullRequestGlyph.pullRequest />
-                        <T>PR Triage</T>
-                        {reviewItems.length > 0 ? (
-                          <span className="font-mono text-2xs tabular-nums opacity-70">
-                            {reviewItems.length}
-                          </span>
-                        ) : null}
-                      </Toggle>
-                      <Toggle value="releases">
-                        <PackageCheckIcon />
-                        <T>Releases</T>
-                        {releases.length > 0 ? (
-                          <span className="font-mono text-2xs tabular-nums opacity-70">
-                            {releases.length}
-                          </span>
-                        ) : null}
-                      </Toggle>
-                    </ToggleGroup>
-
-                    {(deliverySubTab === "kanban" || deliverySubTab === "gantt") &&
-                    activeProject ? (
+                  {activeProject ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+                          {activeSection === "kanban" ? (
+                            <>
+                              <KanbanIcon aria-hidden className="size-4 text-muted-foreground" />
+                              <T context="work items kanban board view">Board</T>
+                            </>
+                          ) : (
+                            <>
+                              <GanttChartIcon
+                                aria-hidden
+                                className="size-4 text-muted-foreground"
+                              />
+                              <T>Timeline</T>
+                            </>
+                          )}
+                        </span>
+                        <span aria-hidden className="opacity-40">
+                          ·
+                        </span>
                         <span>{workflowPresetLabel(activeProject.workflowConfig.preset, gt)}</span>
                         <span aria-hidden className="opacity-40">
                           ·
@@ -1691,7 +2111,9 @@ export function CockpitPage() {
                             <Var>{overview?.repos.length ?? 0}</Var> repos
                           </T>
                         </span>
-                        {deliverySubTab === "kanban" && stages.length > 0 && allCards.length > 0 ? (
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {activeSection === "kanban" && stages.length > 0 && allCards.length > 0 ? (
                           <ToggleGroup
                             size="segmented"
                             value={[boardView]}
@@ -1718,12 +2140,10 @@ export function CockpitPage() {
                           </Button>
                         ) : null}
                       </div>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : null}
 
-                  {(deliverySubTab === "kanban" || deliverySubTab === "gantt") &&
-                  stages.length > 0 &&
-                  allCards.length > 0 ? (
+                  {stages.length > 0 && allCards.length > 0 ? (
                     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/55 bg-linear-to-b from-card/75 to-card/40 px-3 py-2.5 shadow-2xs ring-1 ring-inset ring-foreground/4">
                       <div className="min-w-48 flex-1 sm:max-w-64">
                         <InputGroup>
@@ -2017,56 +2437,7 @@ export function CockpitPage() {
                     </div>
                   ) : null}
 
-                  {deliverySubTab === "roadmap" ? (
-                    <CockpitRoadmapView
-                      cards={allCards}
-                      environmentId={primaryEnvironmentId}
-                      project={activeProject}
-                      roster={roster}
-                      stages={stages}
-                      onOpenIntakeForMilestone={(milestoneId, horizon) =>
-                        openCreateDialog({ milestoneId, horizon })
-                      }
-                      onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
-                      onRefresh={() => {
-                        if (primaryEnvironmentId && selectedWorkspaceId) {
-                          void loadCockpitData(
-                            primaryEnvironmentId,
-                            selectedWorkspaceId,
-                            selectedProjectId,
-                          );
-                        }
-                      }}
-                    />
-                  ) : null}
-
-                  {deliverySubTab === "cycles" ? (
-                    <CockpitCyclesView
-                      cards={allCards}
-                      environmentId={primaryEnvironmentId}
-                      project={activeProject}
-                      roster={roster}
-                      stages={stages}
-                      onOpenIntakeForCycle={(cycleId) =>
-                        openCreateDialog({
-                          cycleId,
-                          ...(cycleId ? { horizon: "now" as const } : {}),
-                        })
-                      }
-                      onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
-                      onRefresh={() => {
-                        if (primaryEnvironmentId && selectedWorkspaceId) {
-                          void loadCockpitData(
-                            primaryEnvironmentId,
-                            selectedWorkspaceId,
-                            selectedProjectId,
-                          );
-                        }
-                      }}
-                    />
-                  ) : null}
-
-                  {deliverySubTab === "kanban" ? (
+                  {activeSection === "kanban" ? (
                     stages.length === 0 ? (
                       <CockpitSurface
                         className="border-border/60 bg-linear-to-b from-card/80 to-card/45 py-4 shadow-xs ring-1 ring-inset ring-foreground/5"
@@ -2091,7 +2462,7 @@ export function CockpitPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => setActiveTab("setup")}
+                              onClick={() => setActiveSection("settings")}
                             >
                               <SlidersHorizontalIcon />
                               <T>Open Setup</T>
@@ -2341,7 +2712,7 @@ export function CockpitPage() {
                     )
                   ) : null}
 
-                  {deliverySubTab === "gantt" ? (
+                  {activeSection === "gantt" ? (
                     hasActiveDeliveryFilter && filteredCards.length === 0 ? (
                       <CockpitSurface
                         className="border-border/60 bg-linear-to-b from-card/80 to-card/45 py-4 shadow-xs ring-1 ring-inset ring-foreground/5"
@@ -2388,46 +2759,81 @@ export function CockpitPage() {
                       />
                     )
                   ) : null}
-
-                  {deliverySubTab === "triage" ? (
-                    <CockpitTriageTab
-                      cards={allCards}
-                      filter={triageFilter}
-                      reviewQueue={reviewQueue}
-                      selectedChangeRequestId={selectedChangeRequestId}
-                      onFilterChange={setTriageFilter}
-                      onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
-                      onSelectChangeRequest={handleOpenChangeRequest}
-                    />
-                  ) : null}
-
-                  {deliverySubTab === "releases" ? (
-                    <CockpitReleasesTab
-                      cards={allCards}
-                      environmentId={primaryEnvironmentId}
-                      refreshSignal={liveRefreshCount}
-                      repos={overview?.repos ?? []}
-                      selectedProjectId={selectedProjectId}
-                      onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
-                    />
-                  ) : null}
                 </div>
               ) : null}
 
-              {activeTab === "memory" ? (
+              {activeSection === "pr_reviews" ? (
+                <CockpitTriageTab
+                  cards={allCards}
+                  filter={triageFilter}
+                  reviewQueue={reviewQueue}
+                  selectedChangeRequestId={selectedChangeRequestId}
+                  onFilterChange={setTriageFilter}
+                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onSelectChangeRequest={handleOpenChangeRequest}
+                />
+              ) : null}
+
+              {activeSection === "releases" ? (
+                <CockpitReleasesTab
+                  cards={allCards}
+                  environmentId={primaryEnvironmentId}
+                  refreshSignal={liveRefreshCount}
+                  repos={overview?.repos ?? []}
+                  selectedProjectId={selectedProjectId}
+                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                />
+              ) : null}
+
+              {activeSection === "recaps" ? (
                 <CockpitMemoryTab
+                  authorName={status?.me?.user.displayName ?? null}
+                  cards={allCards}
                   digests={digests}
+                  environmentId={primaryEnvironmentId}
                   generatingDigest={generatingDigest}
                   memory={memory}
+                  project={activeProject}
+                  releases={releases}
+                  reviewItems={reviewItems}
                   savingDirectives={savingDirectives}
                   selectedProjectId={selectedProjectId}
                   onAddDirective={handleAddDirective}
                   onGenerateDigest={() => void handleGenerateDigest()}
+                  onLaunchAiRecap={handleLaunchLandingRecapThread}
+                  onOpenDocsRules={() => setActiveSection("docs_rules")}
+                  onRefresh={handleRefreshCockpit}
+                  onShareToBoard={(body) => handlePostBoardMessage({ body })}
                   onToggleDirective={handleToggleDirective}
                 />
               ) : null}
 
-              {activeTab === "setup" ? (
+              {activeSection === "board" ? (
+                <CockpitBoardTab
+                  cards={allCards}
+                  initialFilterHandle={pendingFilterHandle}
+                  initialMentionHandle={pendingMentionHandle}
+                  messages={boardMessages}
+                  posting={postingBoardMessage}
+                  reviewItems={reviewItems}
+                  roster={roster}
+                  onConsumeInitialDraft={handleConsumeInitialDraft}
+                  onOpenChangeRequest={handleOpenChangeRequest}
+                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                  onPostMessage={handlePostBoardMessage}
+                />
+              ) : null}
+
+              {activeSection === "members" ? (
+                <CockpitMembersTab
+                  roster={roster}
+                  onFilterBoardByMember={handleFilterBoardByMember}
+                  onMentionMember={handleMentionMember}
+                  onOpenWorkItem={(workItemId) => setSelectedWorkItemId(workItemId)}
+                />
+              ) : null}
+
+              {activeSection === "settings" ? (
                 <div className="space-y-5">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -2437,7 +2843,7 @@ export function CockpitPage() {
                     <Button
                       size="xs"
                       variant="ghost-muted"
-                      onClick={() => setActiveTab("overview")}
+                      onClick={() => setActiveSection("overview")}
                     >
                       <ArrowLeftIcon />
                       <T>Back to Overview</T>
@@ -3020,6 +3426,35 @@ export function CockpitPage() {
                   <T>Context &amp; Requirement Brief</T>
                 </div>
 
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/60 px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-2 text-xs">
+                    <CockpitStatusDot
+                      ring={activePrdRuleCount > 0}
+                      tone={activePrdRuleCount > 0 ? "success" : "neutral"}
+                    />
+                    <span className="truncate text-muted-foreground">
+                      {activePrdRuleCount > 0 ? (
+                        <T>
+                          <Var>{activePrdRuleCount}</Var> PRD/UI rules active
+                        </T>
+                      ) : (
+                        <T>No PRD/UI design rules configured yet</T>
+                      )}
+                    </span>
+                  </div>
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    onClick={() => {
+                      setCreateDialogOpen(false);
+                      setActiveSection("docs_rules");
+                    }}
+                  >
+                    <BookOpenIcon />
+                    <T>Manage Rules</T>
+                  </Button>
+                </div>
+
                 {localProjects.length > 0 && selectedIntakeProject ? (
                   <div>
                     <CockpitFieldLabel htmlFor="wi-local-repo">
@@ -3103,16 +3538,13 @@ export function CockpitPage() {
           workItemId={selectedWorkItemId}
           onClose={() => setSelectedWorkItemId(null)}
           onOpenChangeRequest={handleOpenChangeRequest}
+          onOpenDocsRules={() => setActiveSection("docs_rules")}
           onOpenPromptSettings={() => {
             setSetupInitialSection("prompts");
             setSetupSectionVersion((v) => v + 1);
-            setActiveTab("setup");
+            setActiveSection("settings");
           }}
-          onUpdated={() => {
-            if (primaryEnvironmentId && selectedWorkspaceId) {
-              void loadCockpitData(primaryEnvironmentId, selectedWorkspaceId, selectedProjectId);
-            }
-          }}
+          onUpdated={handleRefreshCockpit}
         />
       ) : null}
     </SidebarInset>

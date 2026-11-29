@@ -13,9 +13,12 @@ import {
   type MilestoneTone,
   type ProjectCycle,
   type ProjectMilestone,
+  type ProjectStandardDoc,
+  type ProjectUpdateEntry,
   type ReleaseCard,
   type ReleaseStatus,
   type TeamBoardMessage,
+  type WorkflowStage,
   type WorkItemType,
 } from "@u3code/hub-contracts";
 import { Plural, T, useGT, Var } from "gt-react";
@@ -69,6 +72,21 @@ export type OverviewDeliverySubView =
   | "triage"
   | "releases";
 
+export type OverviewNavigationSection =
+  | "overview"
+  | "triage_inbox"
+  | "docs_rules"
+  | "roadmap"
+  | "cycles"
+  | "kanban"
+  | "gantt"
+  | "pr_reviews"
+  | "releases"
+  | "recaps"
+  | "board"
+  | "members"
+  | "settings";
+
 export interface CockpitOverviewTabProps {
   readonly overview: CockpitOverview | null;
   readonly reviewItems: readonly ChangeRequestAudit[];
@@ -81,6 +99,7 @@ export interface CockpitOverviewTabProps {
   readonly onNavigateBoard: (opts?: { mentionHandle?: string; filterHandle?: string }) => void;
   readonly onNavigateMembers: () => void;
   readonly onOpenIntake?: (() => void) | undefined;
+  readonly onNavigateSection?: ((section: OverviewNavigationSection) => void) | undefined;
 }
 
 const STANDARD_RELEASE_GATES = ["qa_ac_pass", "security_clear", "prod_go"] as const;
@@ -98,17 +117,17 @@ type OverviewBadgeTone =
 
 const PIPELINE_STEPS: readonly {
   readonly stage: OverviewFunnelStage;
-  readonly targetSubView: OverviewDeliverySubView;
+  readonly targetSection: OverviewNavigationSection;
   readonly activeTone: OverviewBadgeTone;
   readonly barClass: string;
 }[] = [
-  { stage: "intake", targetSubView: "kanban", activeTone: "primary", barClass: "bg-primary" },
-  { stage: "prd", targetSubView: "kanban", activeTone: "violet", barClass: "bg-guest" },
-  { stage: "prototype", targetSubView: "kanban", activeTone: "info", barClass: "bg-info" },
-  { stage: "issue", targetSubView: "kanban", activeTone: "primary", barClass: "bg-primary/80" },
-  { stage: "dev", targetSubView: "kanban", activeTone: "info", barClass: "bg-info" },
-  { stage: "review", targetSubView: "triage", activeTone: "warning", barClass: "bg-warning" },
-  { stage: "release", targetSubView: "releases", activeTone: "success", barClass: "bg-success" },
+  { stage: "intake", targetSection: "kanban", activeTone: "primary", barClass: "bg-primary" },
+  { stage: "prd", targetSection: "kanban", activeTone: "violet", barClass: "bg-guest" },
+  { stage: "prototype", targetSection: "kanban", activeTone: "info", barClass: "bg-info" },
+  { stage: "issue", targetSection: "kanban", activeTone: "primary", barClass: "bg-primary/80" },
+  { stage: "dev", targetSection: "kanban", activeTone: "info", barClass: "bg-info" },
+  { stage: "review", targetSection: "pr_reviews", activeTone: "warning", barClass: "bg-warning" },
+  { stage: "release", targetSection: "releases", activeTone: "success", barClass: "bg-success" },
 ];
 
 const MONTH_SHORT = [
@@ -529,6 +548,117 @@ function cycleScopeHealthLabel(
   }
 }
 
+const EARLY_TRIAGE_STAGE_IDS = new Set(["backlog", "scoping", "intake", "prd", "spec", "triage"]);
+
+function isWorkItemUntriaged(
+  card: CockpitWorkItemCard,
+  stageById: ReadonlyMap<string, WorkflowStage>,
+): boolean {
+  const matchedStage = stageById.get(card.workItem.stage);
+  if (matchedStage && (matchedStage.category === "done" || matchedStage.category === "cancelled")) {
+    return false;
+  }
+  if (isWorkItemDoneStage(card.workItem.stage)) return false;
+
+  const lifecycle = readWorkItemLifecycle(card.workItem);
+  if (lifecycle.roadmapHorizon === "later" && !lifecycle.cycleId) {
+    return false;
+  }
+  if (lifecycle.cycleId === null && lifecycle.milestoneId === null) {
+    return true;
+  }
+  if (card.workItem.assigneeType === "unassigned") {
+    return true;
+  }
+  const isEarlyStage = matchedStage
+    ? matchedStage.category === "backlog"
+    : EARLY_TRIAGE_STAGE_IDS.has(card.workItem.stage.trim().toLowerCase());
+  return isEarlyStage && lifecycle.prdStatus === "none";
+}
+
+function countActiveStandards(standards: readonly ProjectStandardDoc[] | undefined): number {
+  if (!standards) return 0;
+  let count = 0;
+  for (const doc of standards) {
+    if (doc.injectIntoAi && doc.contentMarkdown.trim().length > 0) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function selectLatestProjectUpdate(
+  updates: readonly ProjectUpdateEntry[] | undefined,
+): ProjectUpdateEntry | null {
+  if (!updates || updates.length === 0) return null;
+  let latest: ProjectUpdateEntry | null = null;
+  for (const entry of updates) {
+    if (!latest || entry.createdAt.localeCompare(latest.createdAt) > 0) {
+      latest = entry;
+    }
+  }
+  return latest;
+}
+
+function extractProjectUpdateExcerpt(markdown: string): string {
+  const lines = markdown
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !/^---+$/.test(line));
+  const contentLines = lines.filter((line) => !/^#{1,6}\s+/.test(line));
+  const source = contentLines.length > 0 ? contentLines : lines;
+  return source
+    .map((line) =>
+      line
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/^[-*+]\s+/, "")
+        .replace(/^\d+\.\s+/, "")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/[*_`~]/g, "")
+        .trim(),
+    )
+    .filter((line) => line.length > 0)
+    .join(" · ");
+}
+
+function projectUpdateHealthTone(health: ProjectUpdateEntry["health"]): CockpitTone {
+  switch (health) {
+    case "off_track":
+      return "error";
+    case "at_risk":
+      return "warning";
+    case "on_track":
+      return "success";
+  }
+}
+
+function projectUpdateHealthBadgeVariant(
+  health: ProjectUpdateEntry["health"],
+): "success" | "warning" | "error" {
+  switch (health) {
+    case "off_track":
+      return "error";
+    case "at_risk":
+      return "warning";
+    case "on_track":
+      return "success";
+  }
+}
+
+function projectUpdateHealthLabel(
+  health: ProjectUpdateEntry["health"],
+  gt: ReturnType<typeof useGT>,
+): string {
+  switch (health) {
+    case "off_track":
+      return gt("Off Track");
+    case "at_risk":
+      return gt("At Risk");
+    case "on_track":
+      return gt("On Track");
+  }
+}
+
 export function CockpitOverviewTab({
   overview,
   reviewItems,
@@ -541,10 +671,50 @@ export function CockpitOverviewTab({
   onNavigateBoard,
   onNavigateMembers,
   onOpenIntake,
+  onNavigateSection,
 }: CockpitOverviewTabProps) {
   const gt = useGT();
   const [selectedHandle, setSelectedHandle] = useState<string | null>(null);
   const [prsExpanded, setPrsExpanded] = useState(false);
+
+  const go = (section: OverviewNavigationSection) => {
+    if (onNavigateSection) {
+      onNavigateSection(section);
+      return;
+    }
+    switch (section) {
+      case "overview":
+        return;
+      case "triage_inbox":
+      case "docs_rules":
+      case "kanban":
+        onNavigateDelivery("kanban");
+        return;
+      case "roadmap":
+        onNavigateDelivery("roadmap");
+        return;
+      case "cycles":
+        onNavigateDelivery("cycles");
+        return;
+      case "gantt":
+        onNavigateDelivery("gantt");
+        return;
+      case "pr_reviews":
+        onNavigateDelivery("triage");
+        return;
+      case "releases":
+        onNavigateDelivery("releases");
+        return;
+      case "recaps":
+      case "board":
+      case "settings":
+        onNavigateBoard();
+        return;
+      case "members":
+        onNavigateMembers();
+        return;
+    }
+  };
 
   const cards = overview?.cards ?? [];
   const totalItems = cards.length;
@@ -798,7 +968,7 @@ export function CockpitOverviewTab({
     } else if (target.kind === "work_item") {
       onOpenWorkItem(target.workItemId);
     } else {
-      onNavigateDelivery("releases");
+      go("releases");
     }
   };
 
@@ -942,6 +1112,30 @@ export function CockpitOverviewTab({
 
   const projectCycles = activeProject?.workflowConfig.cycles ?? [];
   const projectMilestones = activeProject?.workflowConfig.milestones ?? [];
+  const projectStandards: readonly ProjectStandardDoc[] =
+    activeProject?.workflowConfig.standards ?? [];
+  const projectUpdates: readonly ProjectUpdateEntry[] =
+    activeProject?.workflowConfig.projectUpdates ?? [];
+  const activeStandardsCount = countActiveStandards(projectStandards);
+  const activeCycle =
+    projectCycles
+      .filter((cycle) => cycle.status === "active")
+      .toSorted((a, b) => b.number - a.number)[0] ?? null;
+  const stageById = new Map(
+    (activeProject?.workflowConfig.stages ?? []).map((stage) => [stage.id, stage] as const),
+  );
+  const orphanPrCount = openPrs.filter((cr) => cr.triageBucket === "orphan").length;
+  const untriagedCount =
+    activeCards.filter((card) => isWorkItemUntriaged(card, stageById)).length + orphanPrCount;
+  const latestProjectUpdate = selectLatestProjectUpdate(projectUpdates);
+  const latestUpdateDateLabel = latestProjectUpdate
+    ? formatShortIsoDate(latestProjectUpdate.createdAt)
+    : null;
+  const latestUpdateExcerpt = latestProjectUpdate
+    ? extractProjectUpdateExcerpt(latestProjectUpdate.summaryMarkdown)
+    : "";
+  const latestUpdateShippedCount = latestProjectUpdate?.shippedCodes?.length ?? 0;
+
   const featuredCycle = selectFeaturedCycle(projectCycles);
   const featuredCycleProgress = featuredCycle ? computeCycleProgress(featuredCycle, cards) : null;
   const teamVelocity = computeTeamVelocity(projectCycles, cards);
@@ -975,7 +1169,7 @@ export function CockpitOverviewTab({
                   {totalItems === 0 ? <T>Create Work Item & Draft PRD</T> : <T>New Work Item</T>}
                 </Button>
               ) : null}
-              <Button size="sm" variant="outline" onClick={() => onNavigateDelivery("kanban")}>
+              <Button size="sm" variant="outline" onClick={() => go("kanban")}>
                 <T>Open Delivery Board</T>
               </Button>
             </div>
@@ -1207,12 +1401,408 @@ export function CockpitOverviewTab({
       </section>
 
       {activeProject ? (
+        <section aria-label={gt("End-to-End Delivery Flow")}>
+          <CockpitSurface variant="grouped">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/45 px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <CockpitStatusDot
+                  ring={blockerCount > 0 || untriagedCount > 0}
+                  tone={blockerCount > 0 ? "error" : untriagedCount > 0 ? "warning" : "success"}
+                />
+                <h2 className="text-xs font-medium text-foreground">
+                  <T>End-to-End Delivery Flow</T>
+                </h2>
+              </div>
+              <span className="hidden text-2xs text-muted-foreground sm:inline">
+                <T>Triage to shipped recap · click any stage</T>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-5">
+              <div className="relative flex min-w-0">
+                <button
+                  className={cn(
+                    "group flex min-w-0 flex-1 cursor-pointer flex-col justify-between gap-2.5 rounded-xl border p-3 text-left shadow-2xs ring-1 ring-inset ring-foreground/4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    untriagedCount > 0
+                      ? "border-warning/35 bg-linear-to-b from-warning/8 to-card/45 hover:border-warning/55 hover:from-warning/12"
+                      : "border-border/60 bg-linear-to-b from-card/85 to-card/45 hover:border-border hover:from-card/95 hover:to-card/55",
+                  )}
+                  type="button"
+                  onClick={() => go("triage_inbox")}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex shrink-0 items-center rounded-sm border border-border/55 bg-muted/40 px-1.5 py-0.5 font-mono text-3xs font-semibold tabular-nums text-muted-foreground">
+                        01
+                      </span>
+                      <CockpitIconBadge size="sm" tone={untriagedCount > 0 ? "warning" : "primary"}>
+                        <CockpitStageArtworkIcon stage="intake" />
+                      </CockpitIconBadge>
+                    </div>
+                    <ArrowRightIcon
+                      aria-hidden
+                      className="size-3 shrink-0 text-muted-foreground/45 transition-colors group-hover:text-foreground"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="truncate text-xs font-semibold text-foreground">
+                      <T>Triage Inbox</T>
+                    </div>
+                    <div
+                      className={cn(
+                        "truncate text-2xs tabular-nums",
+                        untriagedCount > 0
+                          ? "font-medium text-warning-foreground"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {untriagedCount > 0 ? (
+                        <T>
+                          <Plural
+                            n={untriagedCount}
+                            one={
+                              <>
+                                <Var>{untriagedCount}</Var> untriaged item
+                              </>
+                            }
+                            other={
+                              <>
+                                <Var>{untriagedCount}</Var> untriaged items
+                              </>
+                            }
+                          />
+                        </T>
+                      ) : (
+                        <T>0 untriaged · clear</T>
+                      )}
+                    </div>
+                  </div>
+                </button>
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 -right-3 z-10 hidden size-3.5 -translate-y-1/2 items-center justify-center rounded-full border border-border/65 bg-card text-muted-foreground/75 shadow-2xs sm:flex"
+                >
+                  <ChevronRightIcon className="size-2.5" />
+                </span>
+              </div>
+
+              <div className="relative flex min-w-0">
+                <button
+                  className="group flex min-w-0 flex-1 cursor-pointer flex-col justify-between gap-2.5 rounded-xl border border-border/60 bg-linear-to-b from-card/85 to-card/45 p-3 text-left shadow-2xs ring-1 ring-inset ring-foreground/4 transition-colors hover:border-border hover:from-card/95 hover:to-card/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  type="button"
+                  onClick={() => go("docs_rules")}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex shrink-0 items-center rounded-sm border border-border/55 bg-muted/40 px-1.5 py-0.5 font-mono text-3xs font-semibold tabular-nums text-muted-foreground">
+                        02
+                      </span>
+                      <CockpitIconBadge
+                        size="sm"
+                        tone={activeStandardsCount > 0 ? "violet" : "neutral"}
+                      >
+                        <CockpitStageArtworkIcon stage="prd" />
+                      </CockpitIconBadge>
+                    </div>
+                    <ArrowRightIcon
+                      aria-hidden
+                      className="size-3 shrink-0 text-muted-foreground/45 transition-colors group-hover:text-foreground"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="truncate text-xs font-semibold text-foreground">
+                      <T>Docs &amp; Design Rules</T>
+                    </div>
+                    <div
+                      className={cn(
+                        "truncate text-2xs tabular-nums",
+                        activeStandardsCount > 0
+                          ? "font-medium text-guest-foreground"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {activeStandardsCount > 0 ? (
+                        <T>
+                          <Plural
+                            n={activeStandardsCount}
+                            one={
+                              <>
+                                <Var>{activeStandardsCount}</Var> PRD/UI rule active
+                              </>
+                            }
+                            other={
+                              <>
+                                <Var>{activeStandardsCount}</Var> PRD/UI rules active
+                              </>
+                            }
+                          />
+                        </T>
+                      ) : projectStandards.length > 0 ? (
+                        <T>
+                          <Plural
+                            n={projectStandards.length}
+                            one={
+                              <>
+                                <Var>{projectStandards.length}</Var> doc saved
+                              </>
+                            }
+                            other={
+                              <>
+                                <Var>{projectStandards.length}</Var> docs saved
+                              </>
+                            }
+                          />
+                        </T>
+                      ) : (
+                        <T>Configure PRD &amp; UI rules</T>
+                      )}
+                    </div>
+                  </div>
+                </button>
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 -right-3 z-10 hidden size-3.5 -translate-y-1/2 items-center justify-center rounded-full border border-border/65 bg-card text-muted-foreground/75 shadow-2xs sm:flex"
+                >
+                  <ChevronRightIcon className="size-2.5" />
+                </span>
+              </div>
+
+              <div className="relative flex min-w-0">
+                <button
+                  className="group flex min-w-0 flex-1 cursor-pointer flex-col justify-between gap-2.5 rounded-xl border border-border/60 bg-linear-to-b from-card/85 to-card/45 p-3 text-left shadow-2xs ring-1 ring-inset ring-foreground/4 transition-colors hover:border-border hover:from-card/95 hover:to-card/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  type="button"
+                  onClick={() => go(projectCycles.length > 0 ? "cycles" : "roadmap")}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex shrink-0 items-center rounded-sm border border-border/55 bg-muted/40 px-1.5 py-0.5 font-mono text-3xs font-semibold tabular-nums text-muted-foreground">
+                        03
+                      </span>
+                      <CockpitIconBadge
+                        size="sm"
+                        tone={
+                          activeCycle
+                            ? "info"
+                            : projectCycles.length > 0 || projectMilestones.length > 0
+                              ? "primary"
+                              : "neutral"
+                        }
+                      >
+                        <CockpitStageArtworkIcon stage="prototype" />
+                      </CockpitIconBadge>
+                    </div>
+                    <ArrowRightIcon
+                      aria-hidden
+                      className="size-3 shrink-0 text-muted-foreground/45 transition-colors group-hover:text-foreground"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="truncate text-xs font-semibold text-foreground">
+                      <T>Roadmap &amp; Cycles</T>
+                    </div>
+                    <div
+                      className={cn(
+                        "truncate text-2xs tabular-nums",
+                        activeCycle ? "font-medium text-info-foreground" : "text-muted-foreground",
+                      )}
+                    >
+                      {activeCycle ? (
+                        projectMilestones.length > 0 ? (
+                          <T>
+                            Cycle <Var>{activeCycle.number}</Var> ·{" "}
+                            <Plural
+                              n={projectMilestones.length}
+                              one={
+                                <>
+                                  <Var>{projectMilestones.length}</Var> phase
+                                </>
+                              }
+                              other={
+                                <>
+                                  <Var>{projectMilestones.length}</Var> phases
+                                </>
+                              }
+                            />
+                          </T>
+                        ) : (
+                          <T>
+                            Cycle <Var>{activeCycle.number}</Var> active
+                          </T>
+                        )
+                      ) : projectMilestones.length > 0 ? (
+                        <T>
+                          <Plural
+                            n={projectMilestones.length}
+                            one={
+                              <>
+                                <Var>{projectMilestones.length}</Var> phase
+                              </>
+                            }
+                            other={
+                              <>
+                                <Var>{projectMilestones.length}</Var> phases
+                              </>
+                            }
+                          />
+                        </T>
+                      ) : featuredCycle ? (
+                        <T>
+                          Cycle <Var>{featuredCycle.number}</Var> planned
+                        </T>
+                      ) : (
+                        <T>Plan cycles &amp; phases</T>
+                      )}
+                    </div>
+                  </div>
+                </button>
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 -right-3 z-10 hidden size-3.5 -translate-y-1/2 items-center justify-center rounded-full border border-border/65 bg-card text-muted-foreground/75 shadow-2xs sm:flex"
+                >
+                  <ChevronRightIcon className="size-2.5" />
+                </span>
+              </div>
+
+              <div className="relative flex min-w-0">
+                <button
+                  className={cn(
+                    "group flex min-w-0 flex-1 cursor-pointer flex-col justify-between gap-2.5 rounded-xl border p-3 text-left shadow-2xs ring-1 ring-inset ring-foreground/4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    blockerCount > 0
+                      ? "border-destructive/35 bg-linear-to-b from-destructive/8 to-card/45 hover:border-destructive/55 hover:from-destructive/12"
+                      : "border-border/60 bg-linear-to-b from-card/85 to-card/45 hover:border-border hover:from-card/95 hover:to-card/55",
+                  )}
+                  type="button"
+                  onClick={() => go("kanban")}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex shrink-0 items-center rounded-sm border border-border/55 bg-muted/40 px-1.5 py-0.5 font-mono text-3xs font-semibold tabular-nums text-muted-foreground">
+                        04
+                      </span>
+                      <CockpitIconBadge
+                        size="sm"
+                        tone={
+                          blockerCount > 0
+                            ? "error"
+                            : activeCards.length > 0 || openPrs.length > 0
+                              ? "info"
+                              : "neutral"
+                        }
+                      >
+                        <CockpitStageArtworkIcon stage="dev" />
+                      </CockpitIconBadge>
+                    </div>
+                    <ArrowRightIcon
+                      aria-hidden
+                      className="size-3 shrink-0 text-muted-foreground/45 transition-colors group-hover:text-foreground"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="truncate text-xs font-semibold text-foreground">
+                      <T>Board &amp; PR Audit</T>
+                    </div>
+                    <div
+                      className={cn(
+                        "truncate text-2xs tabular-nums",
+                        blockerCount > 0 ? "font-medium text-destructive" : "text-muted-foreground",
+                      )}
+                    >
+                      <T>
+                        <Var>{activeCards.length}</Var> in flight ·{" "}
+                        <Plural
+                          n={openPrs.length}
+                          one={
+                            <>
+                              <Var>{openPrs.length}</Var> PR
+                            </>
+                          }
+                          other={
+                            <>
+                              <Var>{openPrs.length}</Var> PRs
+                            </>
+                          }
+                        />
+                      </T>
+                    </div>
+                  </div>
+                </button>
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 -right-3 z-10 hidden size-3.5 -translate-y-1/2 items-center justify-center rounded-full border border-border/65 bg-card text-muted-foreground/75 shadow-2xs sm:flex"
+                >
+                  <ChevronRightIcon className="size-2.5" />
+                </span>
+              </div>
+
+              <div className="relative flex min-w-0">
+                <button
+                  className="group flex min-w-0 flex-1 cursor-pointer flex-col justify-between gap-2.5 rounded-xl border border-border/60 bg-linear-to-b from-card/85 to-card/45 p-3 text-left shadow-2xs ring-1 ring-inset ring-foreground/4 transition-colors hover:border-border hover:from-card/95 hover:to-card/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  type="button"
+                  onClick={() => go("recaps")}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex shrink-0 items-center rounded-sm border border-border/55 bg-muted/40 px-1.5 py-0.5 font-mono text-3xs font-semibold tabular-nums text-muted-foreground">
+                        05
+                      </span>
+                      <CockpitIconBadge
+                        size="sm"
+                        tone={
+                          doneItems.length > 0 || projectUpdates.length > 0 ? "success" : "neutral"
+                        }
+                      >
+                        <CockpitStageArtworkIcon stage="release" />
+                      </CockpitIconBadge>
+                    </div>
+                    <ArrowRightIcon
+                      aria-hidden
+                      className="size-3 shrink-0 text-muted-foreground/45 transition-colors group-hover:text-foreground"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="truncate text-xs font-semibold text-foreground">
+                      <T>Ship &amp; Landing Recap</T>
+                    </div>
+                    <div
+                      className={cn(
+                        "truncate text-2xs tabular-nums",
+                        doneItems.length > 0 || projectUpdates.length > 0
+                          ? "font-medium text-success-foreground"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      <T>
+                        <Var>{doneItems.length}</Var> landed ·{" "}
+                        <Plural
+                          n={projectUpdates.length}
+                          one={
+                            <>
+                              <Var>{projectUpdates.length}</Var> recap
+                            </>
+                          }
+                          other={
+                            <>
+                              <Var>{projectUpdates.length}</Var> recaps
+                            </>
+                          }
+                        />
+                      </T>
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </CockpitSurface>
+        </section>
+      ) : null}
+
+      {activeProject ? (
         <section aria-label={gt("Delivery Health")}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <button
               className="group flex min-w-0 cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-border/60 bg-linear-to-b from-card/85 to-card/45 p-4 text-left shadow-xs ring-1 ring-inset ring-foreground/5 transition-colors hover:border-border hover:from-card/95 hover:to-card/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               type="button"
-              onClick={() => onNavigateDelivery("kanban")}
+              onClick={() => go("kanban")}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-xs font-medium text-muted-foreground">
@@ -1281,7 +1871,7 @@ export function CockpitOverviewTab({
             <button
               className="group flex min-w-0 cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-border/60 bg-linear-to-b from-card/85 to-card/45 p-4 text-left shadow-xs ring-1 ring-inset ring-foreground/5 transition-colors hover:border-border hover:from-card/95 hover:to-card/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               type="button"
-              onClick={() => onNavigateDelivery("kanban")}
+              onClick={() => go("kanban")}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-xs font-medium text-muted-foreground">
@@ -1368,7 +1958,7 @@ export function CockpitOverviewTab({
                   : "border-border/60 hover:border-border",
               )}
               type="button"
-              onClick={() => onNavigateDelivery("gantt")}
+              onClick={() => go("gantt")}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-xs font-medium text-muted-foreground">
@@ -1453,7 +2043,7 @@ export function CockpitOverviewTab({
                   : "border-border/60 hover:border-border",
               )}
               type="button"
-              onClick={() => onNavigateDelivery("triage")}
+              onClick={() => go("pr_reviews")}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-xs font-medium text-muted-foreground">
@@ -1590,11 +2180,7 @@ export function CockpitOverviewTab({
                     </div>
 
                     <div className="shrink-0">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => onNavigateDelivery("cycles")}
-                      >
+                      <Button size="xs" variant="outline" onClick={() => go("cycles")}>
                         <T>Open Cycles</T>
                         <ArrowRightIcon />
                       </Button>
@@ -1767,11 +2353,7 @@ export function CockpitOverviewTab({
                       </span>
                     </div>
                     <div className="shrink-0">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => onNavigateDelivery("cycles")}
-                      >
+                      <Button size="xs" variant="outline" onClick={() => go("cycles")}>
                         <T>Start Cycle 1</T>
                         <ArrowRightIcon />
                       </Button>
@@ -1828,7 +2410,7 @@ export function CockpitOverviewTab({
                 </div>
 
                 <div className="shrink-0">
-                  <Button size="xs" variant="outline" onClick={() => onNavigateDelivery("roadmap")}>
+                  <Button size="xs" variant="outline" onClick={() => go("roadmap")}>
                     {featuredMilestones.length > 0 ? <T>Open Roadmap</T> : <T>Plan Roadmap</T>}
                     <ArrowRightIcon />
                   </Button>
@@ -1943,6 +2525,106 @@ export function CockpitOverviewTab({
         </section>
       ) : null}
 
+      {activeProject ? (
+        <section aria-label={gt("Latest Landing Recap")}>
+          {latestProjectUpdate ? (
+            <div className="rounded-2xl border border-border/60 bg-linear-to-b from-card/85 to-card/45 p-4 shadow-xs ring-1 ring-inset ring-foreground/5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <CockpitIconBadge
+                    size="sm"
+                    tone={projectUpdateHealthTone(latestProjectUpdate.health)}
+                  >
+                    <CockpitStageArtworkIcon stage="release" />
+                  </CockpitIconBadge>
+                  <span className="text-xs font-medium text-muted-foreground">
+                    <T>Latest Landing Recap</T>
+                  </span>
+                  <Badge
+                    size="sm"
+                    variant={projectUpdateHealthBadgeVariant(latestProjectUpdate.health)}
+                  >
+                    <CockpitStatusDot tone={projectUpdateHealthTone(latestProjectUpdate.health)} />
+                    {projectUpdateHealthLabel(latestProjectUpdate.health, gt)}
+                  </Badge>
+                  {latestUpdateDateLabel ? (
+                    <span className="font-mono text-3xs tabular-nums text-muted-foreground">
+                      {latestUpdateDateLabel}
+                    </span>
+                  ) : null}
+                  {latestProjectUpdate.periodLabel?.trim() ? (
+                    <span className="inline-flex items-center rounded-sm border border-border/55 bg-muted/35 px-1.5 py-px font-mono text-3xs text-muted-foreground">
+                      {latestProjectUpdate.periodLabel.trim()}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="shrink-0">
+                  <Button size="xs" variant="outline" onClick={() => go("recaps")}>
+                    <T>Open Landing Recaps</T>
+                    <ArrowRightIcon />
+                  </Button>
+                </div>
+              </div>
+
+              <div className="mt-2.5 space-y-1.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">
+                    {latestProjectUpdate.title}
+                  </h3>
+                  {latestUpdateShippedCount > 0 ||
+                  (typeof latestProjectUpdate.deliveredPoints === "number" &&
+                    latestProjectUpdate.deliveredPoints > 0) ? (
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5 font-mono text-3xs tabular-nums">
+                      {latestUpdateShippedCount > 0 ? (
+                        <span className="inline-flex items-center rounded-sm border border-success/30 bg-success/10 px-1.5 py-px font-medium text-success-foreground">
+                          <T>
+                            <Var>{latestUpdateShippedCount}</Var> shipped
+                          </T>
+                        </span>
+                      ) : null}
+                      {typeof latestProjectUpdate.deliveredPoints === "number" &&
+                      latestProjectUpdate.deliveredPoints > 0 ? (
+                        <span className="inline-flex items-center rounded-sm border border-border/55 bg-muted/35 px-1.5 py-px font-medium text-foreground/85">
+                          <T>
+                            <Var>{latestProjectUpdate.deliveredPoints}</Var> pt
+                          </T>
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+
+                {latestUpdateExcerpt ? (
+                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                    {latestUpdateExcerpt}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/55 bg-linear-to-r from-card/75 via-card/55 to-card/40 px-4 py-3 shadow-2xs ring-1 ring-inset ring-foreground/4">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <CockpitIconBadge size="sm" tone={doneItems.length > 0 ? "success" : "neutral"}>
+                  <CockpitStageArtworkIcon stage="release" />
+                </CockpitIconBadge>
+                <p className="min-w-0 text-xs text-muted-foreground">
+                  <T>
+                    Auto-summarize what shipped and distill reusable rules from your project history
+                  </T>
+                </p>
+              </div>
+              <div className="shrink-0">
+                <Button size="xs" variant="outline" onClick={() => go("recaps")}>
+                  <T>Generate Landing Recap</T>
+                  <ArrowRightIcon />
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : null}
+
       <section aria-label={gt("Delivery Pipeline")}>
         <CockpitSurface variant="grouped">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/45 px-4 py-3">
@@ -2003,7 +2685,7 @@ export function CockpitOverviewTab({
                         : "border-border/40 bg-linear-to-b from-card/55 to-card/25 hover:border-border/65 hover:bg-accent/30",
                   )}
                   type="button"
-                  onClick={() => onNavigateDelivery(step.targetSubView)}
+                  onClick={() => go(step.targetSection)}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <CockpitIconBadge size="sm" tone={badgeTone}>
@@ -2424,7 +3106,7 @@ export function CockpitOverviewTab({
           <button
             className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             type="button"
-            onClick={() => onNavigateDelivery("kanban")}
+            onClick={() => go("kanban")}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <CockpitIconBadge
@@ -2473,7 +3155,7 @@ export function CockpitOverviewTab({
           <button
             className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             type="button"
-            onClick={() => onNavigateDelivery("gantt")}
+            onClick={() => go("gantt")}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <CockpitIconBadge
@@ -2510,7 +3192,7 @@ export function CockpitOverviewTab({
           <button
             className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             type="button"
-            onClick={() => onNavigateDelivery("triage")}
+            onClick={() => go("pr_reviews")}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <CockpitIconBadge
@@ -2555,7 +3237,7 @@ export function CockpitOverviewTab({
           <button
             className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             type="button"
-            onClick={() => onNavigateDelivery("releases")}
+            onClick={() => go("releases")}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <CockpitIconBadge
@@ -2604,7 +3286,7 @@ export function CockpitOverviewTab({
       <section aria-label={gt("The team")} className="space-y-2.5">
         <CockpitSectionHeader
           action={
-            <Button size="micro" variant="ghost-muted" onClick={onNavigateMembers}>
+            <Button size="micro" variant="ghost-muted" onClick={() => go("members")}>
               <T>View all</T>
             </Button>
           }
@@ -2780,7 +3462,7 @@ export function CockpitOverviewTab({
                   </div>
                 </div>
 
-                <Button size="xs" variant="outline" onClick={() => onNavigateBoard()}>
+                <Button size="xs" variant="outline" onClick={() => go("board")}>
                   <MessageSquareIcon />
                   <T>Open Board</T>
                 </Button>

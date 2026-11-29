@@ -6,6 +6,7 @@ import {
   deriveWorkItemPipelinePhase,
   readWorkItemLifecycle,
   resolveLatestGateApprovals,
+  selectInjectedStandards,
   standardGitHubLabels,
   suggestWorkItemBranchName,
   type AgileHorizon,
@@ -29,6 +30,7 @@ import { T, useGT, useLocale, Var } from "gt-react";
 import {
   ActivityIcon,
   ArrowRightIcon,
+  BookOpenIcon,
   BotIcon,
   CheckIcon,
   CheckSquareIcon,
@@ -127,6 +129,7 @@ interface WorkItemDetailDialogProps {
   readonly onUpdated: () => void;
   readonly onOpenChangeRequest?: (cr: ChangeRequestAudit) => void;
   readonly onOpenPromptSettings?: () => void;
+  readonly onOpenDocsRules?: () => void;
 }
 
 type PipelineActionKind = "prd" | "prototype" | "issue" | "dev";
@@ -787,6 +790,7 @@ export function WorkItemDetailDialog({
   onUpdated,
   onOpenChangeRequest,
   onOpenPromptSettings,
+  onOpenDocsRules,
 }: WorkItemDetailDialogProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -1145,12 +1149,26 @@ export function WorkItemDetailDialog({
               ? "dev"
               : null;
 
+  const activePrdRulesCount = selectInjectedStandards(
+    project?.workflowConfig.standards,
+    "prd",
+  ).length;
+  const activePrototypeRulesCount = selectInjectedStandards(
+    project?.workflowConfig.standards,
+    "prototype",
+  ).length;
+  const activeAllRulesCount = selectInjectedStandards(
+    project?.workflowConfig.standards,
+    "landing_recap",
+  ).length;
+
   const deliveryActionTiles: ReadonlyArray<{
     readonly action: PipelineActionKind;
     readonly stage: CockpitStageArtKind;
     readonly tone: CockpitIconBadgeTone;
     readonly title: string;
     readonly caption: string;
+    readonly linkedRulesCount?: number | undefined;
   }> = [
     {
       action: "prd",
@@ -1158,6 +1176,7 @@ export function WorkItemDetailDialog({
       tone: "info",
       title: gt("AI Draft PRD"),
       caption: gt("Generate spec, design tier, and acceptance criteria"),
+      linkedRulesCount: activePrdRulesCount,
     },
     {
       action: "prototype",
@@ -1165,6 +1184,7 @@ export function WorkItemDetailDialog({
       tone: "violet",
       title: gt("AI Prototype"),
       caption: gt("Build a clickable UI preview from the PRD"),
+      linkedRulesCount: activePrototypeRulesCount,
     },
     {
       action: "issue",
@@ -1861,18 +1881,40 @@ export function WorkItemDetailDialog({
                         )}
                       </div>
 
-                      {onOpenPromptSettings ? (
-                        <Button
-                          size="xs"
-                          variant="ghost-muted"
-                          onClick={() => {
-                            onClose();
-                            onOpenPromptSettings();
-                          }}
-                        >
-                          <CockpitArtifactIcon kind="prompt_template" />
-                          <T>Manage Prompts</T>
-                        </Button>
+                      {onOpenDocsRules || onOpenPromptSettings ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {onOpenDocsRules ? (
+                            <Button
+                              size="xs"
+                              variant="ghost-muted"
+                              onClick={() => {
+                                onClose();
+                                onOpenDocsRules();
+                              }}
+                            >
+                              <BookOpenIcon />
+                              <T>Design &amp; Doc Rules</T>
+                              {activeAllRulesCount > 0 ? (
+                                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 font-mono text-2xs font-medium tabular-nums text-primary">
+                                  {activeAllRulesCount}
+                                </span>
+                              ) : null}
+                            </Button>
+                          ) : null}
+                          {onOpenPromptSettings ? (
+                            <Button
+                              size="xs"
+                              variant="ghost-muted"
+                              onClick={() => {
+                                onClose();
+                                onOpenPromptSettings();
+                              }}
+                            >
+                              <CockpitArtifactIcon kind="prompt_template" />
+                              <T>Manage Prompts</T>
+                            </Button>
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
 
@@ -1899,9 +1941,32 @@ export function WorkItemDetailDialog({
                             onClick={() => void handleLaunchPipelineAction(tile.action)}
                           >
                             <div className="flex w-full items-center justify-between gap-2">
-                              <CockpitIconBadge size="md" tone={tile.tone}>
-                                <CockpitStageArtworkIcon stage={tile.stage} />
-                              </CockpitIconBadge>
+                              <div className="flex min-w-0 items-center gap-2">
+                                <CockpitIconBadge size="md" tone={tile.tone}>
+                                  <CockpitStageArtworkIcon stage={tile.stage} />
+                                </CockpitIconBadge>
+                                {tile.linkedRulesCount !== undefined ? (
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-2xs font-medium tabular-nums",
+                                      tile.linkedRulesCount > 0
+                                        ? "border-success/30 bg-success/10 text-success-foreground"
+                                        : "border-border/50 bg-muted/35 text-muted-foreground",
+                                    )}
+                                  >
+                                    <CockpitStatusDot
+                                      tone={tile.linkedRulesCount > 0 ? "success" : "neutral"}
+                                    />
+                                    {tile.linkedRulesCount > 0 ? (
+                                      <T>
+                                        <Var>{tile.linkedRulesCount}</Var> rules linked
+                                      </T>
+                                    ) : (
+                                      <T>Default rules</T>
+                                    )}
+                                  </span>
+                                ) : null}
+                              </div>
                               <ArrowRightIcon
                                 aria-hidden
                                 className={cn(

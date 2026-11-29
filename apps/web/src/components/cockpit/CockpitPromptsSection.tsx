@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { Project, ProjectMemory, ProjectRepo } from "@u3code/hub-contracts";
 import { T, useGT, useLocale, Var } from "gt-react";
-import { EyeIcon, EyeOffIcon, RotateCcwIcon, SaveIcon } from "lucide-react";
+import { BookOpenIcon, EyeIcon, EyeOffIcon, RotateCcwIcon, SaveIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -42,12 +42,13 @@ import {
   type CockpitPromptSlot,
 } from "./workItemPrompt";
 
-interface CockpitPromptsSectionProps {
+export interface CockpitPromptsSectionProps {
   readonly environmentId: EnvironmentId;
   readonly project: Project | null;
   readonly memory?: ProjectMemory | null | undefined;
   readonly repos: ReadonlyArray<ProjectRepo>;
   readonly onSaved: () => void;
+  readonly onOpenDocsRules?: (() => void) | undefined;
 }
 
 function getPromptSlotMeta(
@@ -100,6 +101,13 @@ function getPromptSlotMeta(
           "Used when auditing or bootstrapping .github templates, CI workflows, and labels.",
         ),
       };
+    case "landing_recap":
+      return {
+        label: gt("Auto Landing Recap & Retro"),
+        description: gt(
+          "Used when AI synthesizes shipped work, merged PRs, and team lessons into a delivery recap.",
+        ),
+      };
   }
 }
 
@@ -122,6 +130,8 @@ function getPromptSlotVisual(slot: CockpitPromptSlot): {
       return { stage: "pr", tone: "error" };
     case "repo_governance":
       return { stage: "governance", tone: "neutral" };
+    case "landing_recap":
+      return { stage: "release", tone: "success" };
   }
 }
 
@@ -131,6 +141,7 @@ export function CockpitPromptsSection({
   memory,
   repos,
   onSaved,
+  onOpenDocsRules,
 }: CockpitPromptsSectionProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -253,6 +264,14 @@ export function CockpitPromptsSection({
   return (
     <div className="space-y-5">
       <CockpitStudioBanner
+        actions={
+          onOpenDocsRules ? (
+            <Button size="sm" variant="outline" onClick={onOpenDocsRules}>
+              <BookOpenIcon />
+              <T>Design &amp; Doc Rules</T>
+            </Button>
+          ) : undefined
+        }
         art="prompt_memory"
         compact
         description={

@@ -1252,4 +1252,230 @@ describe("u3code-hub integration (PGlite)", () => {
       storyPoints: null,
     });
   });
+
+  it("persists and sanitizes project standards and projectUpdates via PUT /projects/:projectId/planning without clobbering cycles, milestones, or prompts", async () => {
+    const { app, broker, pglite } = await createTestHub();
+    cleanups.push(async () => {
+      broker.close();
+      await pglite.close();
+    });
+
+    const ownerLoginRes = await app.request("/api/v1/auth/local/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "boss", displayName: "Tech Founder" }),
+    });
+    const ownerAuth = (await ownerLoginRes.json()) as {
+      tokens: { accessToken: string };
+    };
+    const ownerHeaders = {
+      Authorization: `Bearer ${ownerAuth.tokens.accessToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const wsRes = await app.request("/api/v1/workspaces", {
+      method: "POST",
+      headers: ownerHeaders,
+      body: JSON.stringify({ slug: "rules-org", name: "Rules Org" }),
+    });
+    const { workspace } = (await wsRes.json()) as { workspace: { id: string } };
+
+    const projRes = await app.request(`/api/v1/workspaces/${workspace.id}/projects`, {
+      method: "POST",
+      headers: ownerHeaders,
+      body: JSON.stringify({ key: "DOC", name: "Design System Hub", preset: "full-delivery" }),
+    });
+    const { project } = (await projRes.json()) as { project: { id: string } };
+
+    // Seed prompts, cycles, and milestones first
+    await app.request(`/api/v1/projects/${project.id}/prompts`, {
+      method: "PUT",
+      headers: ownerHeaders,
+      body: JSON.stringify({ promptTemplates: { landing_recap: "Custom recap template" } }),
+    });
+    await app.request(`/api/v1/projects/${project.id}/planning`, {
+      method: "PUT",
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        cycles: [
+          {
+            id: "cyc_1",
+            number: 1,
+            name: "Cycle 1",
+            startDate: "2026-11-01",
+            endDate: "2026-11-14",
+            status: "active",
+          },
+        ],
+        milestones: [
+          {
+            id: "mls_1",
+            name: "Design Hub GA",
+            horizon: "now",
+            status: "active",
+          },
+        ],
+      }),
+    });
+
+    // Reject invalid standard category, unsafe URL scheme, and invalid update health
+    const badCategoryRes = await app.request(`/api/v1/projects/${project.id}/planning`, {
+      method: "PUT",
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        standards: [
+          {
+            id: "std_bad",
+            category: "unknown_cat",
+            title: "Bad",
+            contentMarkdown: "Rule",
+            injectIntoAi: true,
+          },
+        ],
+      }),
+    });
+    expect(badCategoryRes.status).toBe(400);
+
+    const badUrlRes = await app.request(`/api/v1/projects/${project.id}/planning`, {
+      method: "PUT",
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        standards: [
+          {
+            id: "std_xss",
+            category: "ui_prototype",
+            title: "Unsafe Link",
+            contentMarkdown: "Rule",
+            referenceUrls: ["javascript:alert(1)"],
+            injectIntoAi: true,
+          },
+        ],
+      }),
+    });
+    expect(badUrlRes.status).toBe(400);
+
+    const badHealthRes = await app.request(`/api/v1/projects/${project.id}/planning`, {
+      method: "PUT",
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        projectUpdates: [
+          {
+            id: "upd_bad",
+            title: "Invalid",
+            health: "critical",
+            summaryMarkdown: "Summary",
+            createdAt: "2026-11-28T00:00:00.000Z",
+          },
+        ],
+      }),
+    });
+    expect(badHealthRes.status).toBe(400);
+
+    // Save sanitized standards only -> preserves cycles, milestones, stages, gates, promptTemplates
+    const saveStandardsRes = await app.request(`/api/v1/projects/${project.id}/planning`, {
+      method: "PUT",
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        standards: [
+          {
+            id: " std_ui_1 ",
+            category: "ui_prototype",
+            title: "  UI Theme Tokens  ",
+            summary: "  Use semantic CSS tokens  ",
+            contentMarkdown: "  - Never hardcode hex colors.  ",
+            referenceUrls: [
+              " https://figma.com/file/abc ",
+              "https://figma.com/file/abc",
+              "   ",
+              "https://storybook.example.com",
+            ],
+            injectIntoAi: true,
+            updatedBy: "  Tech Founder  ",
+          },
+        ],
+      }),
+    });
+    expect(saveStandardsRes.status).toBe(200);
+    const { project: afterStandards } = (await saveStandardsRes.json()) as {
+      project: {
+        workflowConfig: {
+          stages: unknown[];
+          gates: unknown[];
+          promptTemplates?: Record<string, string>;
+          cycles?: Array<{ id: string }>;
+          milestones?: Array<{ id: string }>;
+          standards?: Array<Record<string, unknown>>;
+        };
+      };
+    };
+    expect(afterStandards.workflowConfig.stages).toHaveLength(8);
+    expect(afterStandards.workflowConfig.gates.length).toBeGreaterThan(0);
+    expect(afterStandards.workflowConfig.promptTemplates).toEqual({
+      landing_recap: "Custom recap template",
+    });
+    expect(afterStandards.workflowConfig.cycles?.map((c) => c.id)).toEqual(["cyc_1"]);
+    expect(afterStandards.workflowConfig.milestones?.map((m) => m.id)).toEqual(["mls_1"]);
+    expect(afterStandards.workflowConfig.standards).toEqual([
+      {
+        id: "std_ui_1",
+        category: "ui_prototype",
+        title: "UI Theme Tokens",
+        summary: "Use semantic CSS tokens",
+        contentMarkdown: "- Never hardcode hex colors.",
+        referenceUrls: ["https://figma.com/file/abc", "https://storybook.example.com"],
+        injectIntoAi: true,
+        updatedBy: "Tech Founder",
+      },
+    ]);
+
+    // Save projectUpdates only -> preserves standards, cycles, milestones, promptTemplates
+    const saveUpdatesRes = await app.request(`/api/v1/projects/${project.id}/planning`, {
+      method: "PUT",
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        projectUpdates: [
+          {
+            id: " upd_1 ",
+            title: "  Cycle 1 Landing Recap  ",
+            health: "on_track",
+            summaryMarkdown: "  ## What Landed\n- Shipped DOC-1  ",
+            cycleId: " cyc_1 ",
+            periodLabel: "  Cycle 1  ",
+            shippedCodes: [" DOC-1 ", "DOC-1", ""],
+            deliveredPoints: 13,
+            createdBy: " Tech Founder ",
+            createdAt: "2026-11-28T10:00:00.000Z",
+          },
+        ],
+      }),
+    });
+    expect(saveUpdatesRes.status).toBe(200);
+    const { project: afterUpdates } = (await saveUpdatesRes.json()) as {
+      project: {
+        workflowConfig: {
+          standards?: Array<{ id: string }>;
+          projectUpdates?: Array<Record<string, unknown>>;
+          cycles?: Array<{ id: string }>;
+          milestones?: Array<{ id: string }>;
+        };
+      };
+    };
+    expect(afterUpdates.workflowConfig.standards?.map((s) => s.id)).toEqual(["std_ui_1"]);
+    expect(afterUpdates.workflowConfig.cycles?.map((c) => c.id)).toEqual(["cyc_1"]);
+    expect(afterUpdates.workflowConfig.milestones?.map((m) => m.id)).toEqual(["mls_1"]);
+    expect(afterUpdates.workflowConfig.projectUpdates).toEqual([
+      {
+        id: "upd_1",
+        title: "Cycle 1 Landing Recap",
+        health: "on_track",
+        summaryMarkdown: "## What Landed\n- Shipped DOC-1",
+        cycleId: "cyc_1",
+        periodLabel: "Cycle 1",
+        shippedCodes: ["DOC-1"],
+        deliveredPoints: 13,
+        createdBy: "Tech Founder",
+        createdAt: "2026-11-28T10:00:00.000Z",
+      },
+    ]);
+  });
 });

@@ -28,6 +28,10 @@ import {
   ProjectMemory,
   ProjectMilestone,
   ProjectRepo,
+  ProjectStandardCategory,
+  ProjectStandardDoc,
+  ProjectUpdateEntry,
+  ProjectUpdateHealth,
   Pulse,
   PulseCreateInput,
   PulseDraft,
@@ -248,6 +252,8 @@ export const TeamHubUpdateProjectPlanningInput = Schema.Struct({
   projectId: TrimmedNonEmptyString,
   cycles: Schema.optional(Schema.Array(ProjectCycle)),
   milestones: Schema.optional(Schema.Array(ProjectMilestone)),
+  standards: Schema.optional(Schema.Array(ProjectStandardDoc)),
+  projectUpdates: Schema.optional(Schema.Array(ProjectUpdateEntry)),
 });
 export type TeamHubUpdateProjectPlanningInput = typeof TeamHubUpdateProjectPlanningInput.Type;
 
@@ -497,6 +503,10 @@ export {
   MilestoneTone,
   ProjectCycle,
   ProjectMilestone,
+  ProjectStandardCategory,
+  ProjectStandardDoc,
+  ProjectUpdateEntry,
+  ProjectUpdateHealth,
   PulseDraft,
   TeamBoardAuthorType,
   TeamBoardMessage,

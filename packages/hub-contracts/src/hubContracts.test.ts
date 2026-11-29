@@ -4,6 +4,8 @@ import {
   AgileHorizon,
   ArtifactStatus,
   BranchTopology,
+  COCKPIT_PROMPT_SLOTS,
+  CockpitPromptSlot,
   CycleStatus,
   DEFAULT_REPO_POLICY,
   DesignTier,
@@ -13,6 +15,10 @@ import {
   PipelinePhase,
   ProjectCycle,
   ProjectMilestone,
+  ProjectStandardCategory,
+  ProjectStandardDoc,
+  ProjectUpdateEntry,
+  ProjectUpdateHealth,
   PulseCreateInput,
   RepoPolicy,
   STORY_POINT_SCALE,
@@ -27,18 +33,25 @@ import {
   computeCycleProgress,
   computeMilestoneProgress,
   computeTeamVelocity,
+  createStarterProjectStandards,
   createWorkflowConfigFromPreset,
   deriveWorkItemPipelinePhase,
   extractBoardMentions,
   isGateCurrentlyApproved,
+  isWorkItemDoneStage,
   readWorkItemLifecycle,
   recommendPrMergeStrategy,
   resolveLatestGateApprovals,
   resolveWorkItemSchedule,
+  selectInjectedStandards,
   standardGitHubLabels,
   suggestNextCycleDraft,
   suggestWorkItemBranchName,
+  synthesizeProjectLandingRecap,
   type CockpitWorkItemCard,
+  type Project,
+  type ProjectMemory,
+  type ReleaseCard,
 } from "./index.ts";
 
 const decodeDesignTier = Schema.decodeSync(DesignTier);
@@ -46,6 +59,9 @@ const decodeBranchTopology = Schema.decodeSync(BranchTopology);
 const decodeArtifactStatus = Schema.decodeSync(ArtifactStatus);
 const decodePipelinePhase = Schema.decodeSync(PipelinePhase);
 const decodeWorkItemLifecycleMeta = Schema.decodeSync(WorkItemLifecycleMeta);
+const decodePromptSlot = Schema.decodeSync(CockpitPromptSlot);
+const decodeStandardCategory = Schema.decodeSync(ProjectStandardCategory);
+const decodeUpdateHealth = Schema.decodeSync(ProjectUpdateHealth);
 
 describe("hub-contracts schemas and presets", () => {
   it("decodes built-in workflow presets cleanly", () => {
@@ -1016,5 +1032,488 @@ describe("hub-contracts schemas and presets", () => {
       endDate: "2026-12-11",
       capacityPoints: 15,
     });
+  });
+
+  it("validates standards & project updates schemas, filters AI-injected standards per slot, and builds localized starter packs", () => {
+    expect(COCKPIT_PROMPT_SLOTS).toHaveLength(8);
+    expect(COCKPIT_PROMPT_SLOTS).toContain("landing_recap");
+    expect(decodePromptSlot("landing_recap")).toBe("landing_recap");
+    expect(decodeStandardCategory("ui_prototype")).toBe("ui_prototype");
+    expect(decodeUpdateHealth("at_risk")).toBe("at_risk");
+    expect(isWorkItemDoneStage("done")).toBe(true);
+    expect(isWorkItemDoneStage("dev")).toBe(false);
+
+    const decodeDoc = Schema.decodeUnknownSync(ProjectStandardDoc);
+    const decodeUpdate = Schema.decodeUnknownSync(ProjectUpdateEntry);
+    const decodeWorkflow = Schema.decodeUnknownSync(WorkflowConfig);
+
+    const prdDoc = decodeDoc({
+      id: "std_prd",
+      category: "prd",
+      title: "PRD Standard",
+      summary: "Require Non-Goals and ACs",
+      contentMarkdown: "- Include Non-Goals and AC checklist.",
+      referenceUrls: ["https://docs.example.com/prd"],
+      injectIntoAi: true,
+      updatedAt: "2026-11-28T00:00:00.000Z",
+      updatedBy: "usr_pm",
+    });
+    const uiDoc = decodeDoc({
+      id: "std_ui",
+      category: "ui_prototype",
+      title: "UI Token Standard",
+      contentMarkdown: "- Use semantic light/dark tokens only.",
+      injectIntoAi: true,
+    });
+    const engDoc = decodeDoc({
+      id: "std_eng",
+      category: "engineering",
+      title: "PR Standard",
+      contentMarkdown: "- Keep PRs <= 400 lines.",
+      injectIntoAi: true,
+    });
+    const generalDoc = decodeDoc({
+      id: "std_gen",
+      category: "general",
+      title: "Terminology",
+      contentMarkdown: "- Always name the product U3 Code.",
+      injectIntoAi: true,
+    });
+    const disabledDoc = decodeDoc({
+      id: "std_off",
+      category: "prd",
+      title: "Reference Archive",
+      contentMarkdown: "- Historical notes only.",
+      injectIntoAi: false,
+    });
+    const blankDoc = decodeDoc({
+      id: "std_blank",
+      category: "general",
+      title: "Blank Draft",
+      contentMarkdown: "   ",
+      injectIntoAi: true,
+    });
+
+    const updateEntry = decodeUpdate({
+      id: "upd_1",
+      title: "Cycle 1 Recap",
+      health: "on_track",
+      summaryMarkdown: "## What Landed\n- Shipped CORE-1",
+      cycleId: "cyc_1",
+      periodLabel: "Cycle 1",
+      shippedCodes: ["CORE-1"],
+      deliveredPoints: 8,
+      createdBy: "usr_lead",
+      createdAt: "2026-11-28T10:00:00.000Z",
+    });
+
+    const cloned = createWorkflowConfigFromPreset("full-delivery", {
+      standards: [prdDoc],
+      projectUpdates: [updateEntry],
+    });
+    const decodedWorkflow = decodeWorkflow(cloned);
+    expect(decodedWorkflow.standards).toEqual([prdDoc]);
+    expect(decodedWorkflow.projectUpdates).toEqual([updateEntry]);
+    expect(WORKFLOW_PRESETS["full-delivery"].standards).toBeUndefined();
+    expect(WORKFLOW_PRESETS["full-delivery"].projectUpdates).toBeUndefined();
+
+    const allDocs = [prdDoc, uiDoc, engDoc, generalDoc, disabledDoc, blankDoc];
+    expect(selectInjectedStandards(allDocs, "prd").map((d) => d.id)).toEqual([
+      "std_prd",
+      "std_gen",
+    ]);
+    expect(selectInjectedStandards(allDocs, "prototype").map((d) => d.id)).toEqual([
+      "std_prd",
+      "std_ui",
+      "std_gen",
+    ]);
+    expect(selectInjectedStandards(allDocs, "issue_dispatch").map((d) => d.id)).toEqual([
+      "std_prd",
+      "std_eng",
+      "std_gen",
+    ]);
+    for (const slot of ["dev_branch", "pr_audit", "pr_fix", "repo_governance"] as const) {
+      expect(selectInjectedStandards(allDocs, slot).map((d) => d.id)).toEqual([
+        "std_ui",
+        "std_eng",
+        "std_gen",
+      ]);
+    }
+    expect(selectInjectedStandards(allDocs, "landing_recap").map((d) => d.id)).toEqual([
+      "std_prd",
+      "std_ui",
+      "std_eng",
+      "std_gen",
+    ]);
+    expect(selectInjectedStandards(undefined, "prd")).toEqual([]);
+
+    const enStarters = createStarterProjectStandards("en");
+    expect(enStarters).toHaveLength(3);
+    expect(enStarters.map((s) => s.category)).toEqual(["prd", "ui_prototype", "engineering"]);
+    expect(enStarters.every((s) => s.injectIntoAi)).toBe(true);
+    expect(enStarters[1]?.contentMarkdown).toContain("Light/Dark");
+    expect(enStarters[2]?.contentMarkdown).toContain("<= 400");
+
+    const zhStarters = createStarterProjectStandards("zh-CN");
+    expect(zhStarters).toHaveLength(3);
+    expect(zhStarters.map((s) => s.category)).toEqual(["prd", "ui_prototype", "engineering"]);
+    expect(zhStarters.every((s) => s.injectIntoAi)).toBe(true);
+    expect(zhStarters[0]?.title).toContain("PRD");
+    expect(zhStarters[1]?.contentMarkdown).toContain("明暗主题");
+    expect(zhStarters[2]?.contentMarkdown).toContain("400");
+  });
+
+  it("synthesizes landing recaps with milestone grouping, health signals, and grounded rule distillation", () => {
+    const project: Project = {
+      id: "prj_recap",
+      workspaceId: "ws_1",
+      key: "RCP",
+      name: "Linear Hub",
+      description: "Delivery control plane",
+      status: "active",
+      workflowConfig: {
+        preset: "full-delivery",
+        stages: [...WORKFLOW_PRESETS["full-delivery"].stages],
+        gates: [],
+        cycles: [
+          {
+            id: "cyc_1",
+            number: 1,
+            name: "Cycle 1",
+            startDate: "2026-11-01",
+            endDate: "2026-11-14",
+            status: "completed",
+            completedPoints: 16,
+          },
+          {
+            id: "cyc_2",
+            number: 2,
+            name: "Cycle 2",
+            goal: "Ship Rules & Recaps",
+            startDate: "2026-11-15",
+            endDate: "2026-11-28",
+            status: "active",
+            capacityPoints: 20,
+          },
+          {
+            id: "cyc_3",
+            number: 3,
+            name: "Cycle 3",
+            goal: "Mobile Parity",
+            startDate: "2026-11-29",
+            endDate: "2026-12-12",
+            status: "upcoming",
+          },
+        ],
+        milestones: [
+          {
+            id: "mls_now",
+            name: "Rules Hub GA",
+            horizon: "now",
+            status: "active",
+            targetDate: "2026-12-01",
+          },
+          {
+            id: "mls_next",
+            name: "Mobile Cockpit",
+            description: "Bring Triage & Recaps to React Native",
+            horizon: "next",
+            status: "planned",
+            targetDate: "2026-12-20",
+          },
+        ],
+        standards: [
+          {
+            id: "std_existing",
+            category: "engineering",
+            title: "Outbox Pattern",
+            contentMarkdown: "Already mirrored: Always use transactional outbox.",
+            injectIntoAi: true,
+          },
+        ],
+      },
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-28T00:00:00.000Z",
+    };
+
+    const cards: CockpitWorkItemCard[] = [
+      {
+        workItem: {
+          id: "wi_done",
+          projectId: "prj_recap",
+          seqNo: 1,
+          code: "RCP-1",
+          title: "Design Rules Hub",
+          itemType: "feature",
+          priority: "p1",
+          stage: "done",
+          health: "on_track",
+          assigneeType: "human",
+          assigneeUserId: "usr_1",
+          assigneeRunnerId: null,
+          specMarkdown:
+            "Detailed PRD specification exceeding forty characters for standard management.",
+          specUrl: null,
+          previewUrls: ["https://preview.example.com/rcp-1"],
+          checklistItems: [
+            { id: "AC-1", text: "Inject PRD standards", verified: true },
+            { id: "AC-2", text: "Inject UI standards", verified: true },
+          ],
+          attributes: {
+            cycleId: "cyc_2",
+            milestoneId: "mls_now",
+            storyPoints: 5,
+            prdStatus: "approved",
+            prototypeStatus: "approved",
+            prototypeUrl: "https://preview.example.com/rcp-1",
+          },
+          createdBy: "usr_1",
+          createdAt: "2026-11-15T00:00:00.000Z",
+          updatedAt: "2026-11-25T00:00:00.000Z",
+        },
+        latestPulse: null,
+        changeRequests: [
+          {
+            id: "cr_merged",
+            forgeKind: "github",
+            repoFullName: "acme/u3code",
+            number: 81,
+            workItemId: "wi_done",
+            title: "feat(cockpit): design rules hub",
+            url: "https://github.com/acme/u3code/pull/81",
+            headBranch: "feat/rcp-1-rules",
+            baseBranch: "dev",
+            baseBranchRole: "integration",
+            headSha: "sha1",
+            authorVcsLogin: "alice",
+            state: "merged",
+            additions: 180,
+            deletions: 25,
+            isOversized: false,
+            automatedReview: { status: "pass", blockingCount: 0, reviewers: [] },
+            qualitySignals: { ciStatus: "success", signals: {} },
+            humanReviewState: "approved",
+            triageBucket: "merged",
+            mergedAt: "2026-11-25T10:00:00.000Z",
+            updatedAt: "2026-11-25T10:00:00.000Z",
+          },
+        ],
+        gateApprovals: [],
+        checklistVerifiedCount: 2,
+        checklistTotalCount: 2,
+      },
+      {
+        workItem: {
+          id: "wi_blocked",
+          projectId: "prj_recap",
+          seqNo: 2,
+          code: "RCP-2",
+          title: "Unscoped giant feature",
+          itemType: "feature",
+          priority: "p0",
+          stage: "dev",
+          health: "blocked",
+          assigneeType: "human",
+          assigneeUserId: "usr_2",
+          assigneeRunnerId: null,
+          specMarkdown: "",
+          specUrl: null,
+          previewUrls: [],
+          checklistItems: [],
+          attributes: {
+            cycleId: "cyc_2",
+            dueAt: "2026-11-20",
+            storyPoints: 8,
+          },
+          createdBy: "usr_1",
+          createdAt: "2026-11-16T00:00:00.000Z",
+          updatedAt: "2026-11-26T00:00:00.000Z",
+        },
+        latestPulse: null,
+        changeRequests: [
+          {
+            id: "cr_blocked",
+            forgeKind: "github",
+            repoFullName: "acme/u3code",
+            number: 82,
+            workItemId: "wi_blocked",
+            title: "feat: huge refactor",
+            url: "https://github.com/acme/u3code/pull/82",
+            headBranch: "feat/rcp-2-huge",
+            baseBranch: "dev",
+            baseBranchRole: "integration",
+            headSha: "sha2",
+            authorVcsLogin: "bob",
+            state: "open",
+            additions: 480,
+            deletions: 70,
+            isOversized: true,
+            automatedReview: {
+              status: "blocking",
+              blockingCount: 1,
+              reviewers: [
+                {
+                  reviewerName: "dotsbot[bot]",
+                  state: "changes_requested",
+                  riskLevel: "high",
+                  bodyExcerpt: "Split PR and add unit tests.",
+                  updatedAt: "2026-11-26T00:00:00.000Z",
+                },
+              ],
+            },
+            qualitySignals: { ciStatus: "failure", signals: {} },
+            humanReviewState: "pending",
+            triageBucket: "bot_blocked",
+            mergedAt: null,
+            updatedAt: "2026-11-26T00:00:00.000Z",
+          },
+        ],
+        gateApprovals: [],
+        checklistVerifiedCount: 0,
+        checklistTotalCount: 0,
+      },
+    ];
+
+    const releases: ReleaseCard[] = [
+      {
+        release: {
+          id: "rel_1",
+          projectId: "prj_recap",
+          versionLabel: "v2.5.0",
+          status: "released",
+          repoSnapshots: {},
+          rollbackPlan: "Revert tag",
+          releaseNotesMd: "Shipped Rules Hub",
+          createdBy: "usr_1",
+          releasedAt: "2026-11-26T12:00:00.000Z",
+          createdAt: "2026-11-25T00:00:00.000Z",
+          updatedAt: "2026-11-26T12:00:00.000Z",
+        },
+        workItemIds: ["wi_done"],
+        gateApprovals: [],
+      },
+    ];
+
+    const memory: ProjectMemory = {
+      id: "mem_1",
+      projectId: "prj_recap",
+      version: 1,
+      architectureDecisions: [
+        {
+          id: "adr_mirrored",
+          date: "2026-11-10",
+          repoFullName: "acme/u3code",
+          summary: "Always use transactional outbox",
+          rationale: "Already covered in existing standards",
+          sourceRef: null,
+        },
+        {
+          id: "adr_new",
+          date: "2026-11-24",
+          repoFullName: "acme/u3code",
+          summary: "Keep wire contracts inside packages/hub-contracts",
+          rationale: "Single source of truth for Hub and clients",
+          sourceRef: null,
+        },
+      ],
+      moduleMap: [],
+      recurringRisks: [
+        {
+          id: "risk_1",
+          title: "Hardcoded dark colors break light theme",
+          severity: "high",
+          occurrences: 3,
+          mitigation: "Enforce semantic CSS variables in every UI review.",
+          active: true,
+        },
+      ],
+      directives: [],
+      updatedBy: "usr_1",
+      updatedAt: "2026-11-27T00:00:00.000Z",
+    };
+
+    const enDraft = synthesizeProjectLandingRecap({
+      project,
+      cards,
+      releases,
+      memory,
+      locale: "en",
+      todayIso: "2026-11-28",
+    });
+
+    expect(enDraft.title).toContain("Cycle 2");
+    expect(enDraft.periodLabel).toContain("2026-11-15 ~ 2026-11-28");
+    expect(enDraft.health).toBe("at_risk");
+    expect(enDraft.shippedCodes).toEqual(["RCP-1"]);
+    expect(enDraft.deliveredPoints).toBe(5);
+    expect(enDraft.metrics).toEqual({
+      shippedCount: 1,
+      inFlightCount: 1,
+      blockedCount: 1,
+      mergedPrCount: 1,
+      verifiedAcCount: 2,
+      totalAcCount: 2,
+      avgVelocity: 16,
+    });
+    expect(enDraft.summaryMarkdown).toContain("## What Landed");
+    expect(enDraft.summaryMarkdown).toContain("### Milestone: Rules Hub GA");
+    expect(enDraft.summaryMarkdown).toContain("**RCP-1** Design Rules Hub");
+    expect(enDraft.summaryMarkdown).toContain("[#81](https://github.com/acme/u3code/pull/81)");
+    expect(enDraft.summaryMarkdown).toContain("[Prototype](https://preview.example.com/rcp-1)");
+    expect(enDraft.summaryMarkdown).toContain("`v2.5.0`");
+    expect(enDraft.summaryMarkdown).toContain("## Delivery Metrics");
+    expect(enDraft.summaryMarkdown).toContain("## Active & Blockers");
+    expect(enDraft.summaryMarkdown).toContain("acme/u3code#82");
+    expect(enDraft.summaryMarkdown).toContain("## Next Focus");
+    expect(enDraft.summaryMarkdown).toContain("Mobile Cockpit");
+    expect(enDraft.summaryMarkdown).toContain("Cycle 3");
+
+    expect(enDraft.distilledLessons).toHaveLength(4);
+    expect(enDraft.distilledLessons.map((l) => l.category)).toEqual([
+      "engineering",
+      "prd",
+      "ui_prototype",
+      "engineering",
+    ]);
+    expect(enDraft.distilledLessons[3]?.title).toContain("Hardcoded dark colors");
+
+    // Off-track when >= 2 blocked items or >= 2 bot-blocked PRs
+    const offTrackDraft = synthesizeProjectLandingRecap({
+      project,
+      cards: [
+        ...cards,
+        {
+          ...cards[1]!,
+          workItem: {
+            ...cards[1]!.workItem,
+            id: "wi_blocked_2",
+            code: "RCP-3",
+          },
+          changeRequests: [],
+        },
+      ],
+      locale: "zh",
+      todayIso: "2026-11-28",
+    });
+    expect(offTrackDraft.health).toBe("off_track");
+    expect(offTrackDraft.summaryMarkdown).toContain("## 已落地交付（What Landed）");
+    expect(offTrackDraft.summaryMarkdown).toContain("## 下一步重点（Next Focus）");
+
+    // Clean project with full starter standards still produces on_track health and >= 1 suggestion
+    const cleanProject: Project = {
+      ...project,
+      workflowConfig: {
+        ...project.workflowConfig,
+        standards: [...createStarterProjectStandards("en")],
+      },
+    };
+    const cleanDraft = synthesizeProjectLandingRecap({
+      project: cleanProject,
+      cards: [cards[0]!],
+      locale: "en",
+      todayIso: "2026-11-28",
+    });
+    expect(cleanDraft.health).toBe("on_track");
+    expect(cleanDraft.distilledLessons.length).toBeGreaterThanOrEqual(1);
   });
 });

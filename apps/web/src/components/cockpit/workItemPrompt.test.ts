@@ -1,7 +1,18 @@
-import type { ChangeRequestAudit, Project, ProjectMemory, WorkItem } from "@u3code/hub-contracts";
+import type {
+  ChangeRequestAudit,
+  CockpitWorkItemCard,
+  Project,
+  ProjectMemory,
+  ProjectStandardDoc,
+  ReleaseCard,
+  WorkItem,
+} from "@u3code/hub-contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  COCKPIT_PROMPT_SLOTS,
+  PROMPT_SLOT_VARIABLES,
   buildIssueDispatchPrompt,
+  buildLandingRecapPrompt,
   buildPrdGenerationPrompt,
   buildPrototypeGenerationPrompt,
   buildPullRequestActionPrompt,
@@ -9,6 +20,7 @@ import {
   buildWorkItemThreadPrompt,
   findMatchingWorkspaceProject,
   pickMatchingWorkspaceProject,
+  previewCockpitPromptSlot,
 } from "./workItemPrompt";
 
 const sampleWorkItem: WorkItem = {
@@ -430,5 +442,260 @@ describe("workItemPrompt", () => {
     expect(customPrompt).toBe(
       "【团队定制 PRD】任务 CORE-42：Idempotent settlement outbox（输出语言：简体中文）\n- Never auto-merge main.",
     );
+  });
+
+  it("exposes designRules across all prompt slots and injects slot-matched project standards automatically", () => {
+    expect(COCKPIT_PROMPT_SLOTS).toHaveLength(8);
+    expect(COCKPIT_PROMPT_SLOTS).toContain("landing_recap");
+    for (const slot of COCKPIT_PROMPT_SLOTS) {
+      expect(PROMPT_SLOT_VARIABLES[slot]).toContain("designRules");
+    }
+    expect(PROMPT_SLOT_VARIABLES.landing_recap).toEqual([
+      "project",
+      "repo",
+      "shippedSummary",
+      "inFlightSummary",
+      "velocitySummary",
+      "designRules",
+      "directives",
+      "memoryNotes",
+      "responseLanguage",
+    ]);
+
+    const standards: ProjectStandardDoc[] = [
+      {
+        id: "std_prd",
+        category: "prd",
+        title: "PRD Non-Goals Standard",
+        contentMarkdown: "- Every PRD must list explicit Non-Goals.",
+        referenceUrls: ["https://docs.example.com/prd"],
+        injectIntoAi: true,
+      },
+      {
+        id: "std_ui",
+        category: "ui_prototype",
+        title: "Dynamic Theme Tokens",
+        contentMarkdown: "- Use semantic light/dark theme tokens only.",
+        injectIntoAi: true,
+      },
+      {
+        id: "std_eng",
+        category: "engineering",
+        title: "PR Size Guardrail",
+        contentMarkdown: "- Split PRs larger than 400 changed lines.",
+        injectIntoAi: true,
+      },
+      {
+        id: "std_gen",
+        category: "general",
+        title: "Product Naming",
+        contentMarkdown: "- Always refer to the product as U3 Code.",
+        injectIntoAi: true,
+      },
+      {
+        id: "std_disabled",
+        category: "prd",
+        title: "Archived Draft Rule",
+        contentMarkdown: "- Do not inject disabled docs.",
+        injectIntoAi: false,
+      },
+    ];
+
+    const projectWithRules: Project = {
+      ...sampleProject,
+      workflowConfig: {
+        ...sampleProject.workflowConfig,
+        standards,
+      },
+    };
+
+    // PRD prompt receives prd + general only
+    const prdPrompt = buildPrdGenerationPrompt({
+      workItem: sampleWorkItem,
+      project: projectWithRules,
+      memory: sampleMemory,
+      locale: "en",
+    });
+    expect(prdPrompt).toContain("## Project Design & Documentation Standards");
+    expect(prdPrompt).toContain("PRD Non-Goals Standard");
+    expect(prdPrompt).toContain("https://docs.example.com/prd");
+    expect(prdPrompt).toContain("Product Naming");
+    expect(prdPrompt).not.toContain("Dynamic Theme Tokens");
+    expect(prdPrompt).not.toContain("PR Size Guardrail");
+    expect(prdPrompt).not.toContain("Archived Draft Rule");
+
+    // Prototype prompt receives ui_prototype + prd + general
+    const protoPrompt = buildPrototypeGenerationPrompt({
+      workItem: sampleWorkItem,
+      project: projectWithRules,
+      memory: sampleMemory,
+      locale: "zh",
+    });
+    expect(protoPrompt).toContain("## 项目设计规范与文档标准");
+    expect(protoPrompt).toContain("Dynamic Theme Tokens");
+    expect(protoPrompt).toContain("PRD Non-Goals Standard");
+    expect(protoPrompt).toContain("Product Naming");
+    expect(protoPrompt).not.toContain("PR Size Guardrail");
+
+    // Dev branch, PR audit, PR fix, and repo governance receive engineering + ui_prototype + general
+    const devPrompt = buildWorkItemThreadPrompt({
+      workItem: sampleWorkItem,
+      project: projectWithRules,
+      memory: sampleMemory,
+    });
+    expect(devPrompt).toContain("PR Size Guardrail");
+    expect(devPrompt).toContain("Dynamic Theme Tokens");
+    expect(devPrompt).toContain("Product Naming");
+    expect(devPrompt).not.toContain("PRD Non-Goals Standard");
+
+    const prAuditPrompt = buildPullRequestActionPrompt({
+      mode: "audit_and_comment",
+      changeRequest: sampleChangeRequest,
+      linkedWorkItem: sampleWorkItem,
+      project: projectWithRules,
+      memory: sampleMemory,
+    });
+    expect(prAuditPrompt).toContain("PR Size Guardrail");
+    expect(prAuditPrompt).toContain("Dynamic Theme Tokens");
+    expect(prAuditPrompt).not.toContain("PRD Non-Goals Standard");
+
+    const governancePrompt = buildRepoGovernanceBootstrapPrompt({
+      project: projectWithRules,
+      repoFullName: "acme/nexus-go",
+    });
+    expect(governancePrompt).toContain("PR Size Guardrail");
+    expect(governancePrompt).not.toContain("PRD Non-Goals Standard");
+
+    // Issue dispatch receives prd + engineering + general
+    const issuePrompt = buildIssueDispatchPrompt({
+      workItem: sampleWorkItem,
+      project: projectWithRules,
+      repoFullName: "acme/nexus-go",
+    });
+    expect(issuePrompt).toContain("PRD Non-Goals Standard");
+    expect(issuePrompt).toContain("PR Size Guardrail");
+    expect(issuePrompt).toContain("Product Naming");
+    expect(issuePrompt).not.toContain("Dynamic Theme Tokens");
+  });
+
+  it("builds localized landing_recap prompts and supports landing_recap slot preview", () => {
+    const projectWithRules: Project = {
+      ...sampleProject,
+      workflowConfig: {
+        ...sampleProject.workflowConfig,
+        standards: [
+          {
+            id: "std_ui",
+            category: "ui_prototype",
+            title: "Theme Token Standard",
+            contentMarkdown: "- Semantic tokens only.",
+            injectIntoAi: true,
+          },
+        ],
+      },
+    };
+
+    const cards: CockpitWorkItemCard[] = [
+      {
+        workItem: {
+          ...sampleWorkItem,
+          id: "wi_done",
+          code: "CORE-10",
+          title: "Rules Hub",
+          stage: "done",
+          attributes: { storyPoints: 5 },
+        },
+        latestPulse: null,
+        changeRequests: [
+          {
+            ...sampleChangeRequest,
+            id: "cr_merged",
+            number: 99,
+            state: "merged",
+            triageBucket: "merged",
+            mergedAt: "2026-11-27T12:00:00.000Z",
+          },
+        ],
+        gateApprovals: [],
+        checklistVerifiedCount: 2,
+        checklistTotalCount: 2,
+      },
+      {
+        workItem: sampleWorkItem,
+        latestPulse: null,
+        changeRequests: [sampleChangeRequest],
+        gateApprovals: [],
+        checklistVerifiedCount: 1,
+        checklistTotalCount: 2,
+      },
+    ];
+
+    const releases: ReleaseCard[] = [
+      {
+        release: {
+          id: "rel_1",
+          projectId: "prj_1",
+          versionLabel: "v1.9.0",
+          status: "released",
+          repoSnapshots: {},
+          rollbackPlan: "Revert",
+          releaseNotesMd: "Notes",
+          createdBy: "usr_1",
+          releasedAt: "2026-11-27T18:00:00.000Z",
+          createdAt: "2026-11-27T00:00:00.000Z",
+          updatedAt: "2026-11-27T18:00:00.000Z",
+        },
+        workItemIds: ["wi_done"],
+        gateApprovals: [],
+      },
+    ];
+
+    const enRecap = buildLandingRecapPrompt({
+      project: projectWithRules,
+      cards,
+      releases,
+      memory: sampleMemory,
+      repoFullName: "acme/nexus-go",
+      locale: "en",
+    });
+    expect(enRecap).toContain("Synthesize Deep Project Landing Recap");
+    expect(enRecap).toContain("[CORE-10] Rules Hub (5 pts) [#99]");
+    expect(enRecap).toContain("v1.9.0");
+    expect(enRecap).toContain("[CORE-42] Idempotent settlement outbox");
+    expect(enRecap).toContain("Theme Token Standard");
+    expect(enRecap).toContain("Never auto-merge main.");
+    expect(enRecap).toContain("Transactional outbox");
+
+    const zhRecap = buildLandingRecapPrompt({
+      project: projectWithRules,
+      cards,
+      releases,
+      memory: sampleMemory,
+      repoFullName: "acme/nexus-go",
+      locale: "zh",
+    });
+    expect(zhRecap).toContain("深度落地总结与规则提炼");
+    expect(zhRecap).toContain("简体中文");
+    expect(zhRecap).toContain("CORE-10");
+
+    const previewEn = previewCockpitPromptSlot({
+      slot: "landing_recap",
+      project: projectWithRules,
+      memory: sampleMemory,
+      repoFullName: "acme/nexus-go",
+      locale: "en",
+    });
+    expect(previewEn).toContain("Synthesize Deep Project Landing Recap");
+    expect(previewEn).toContain("CORE-2");
+
+    const previewZh = previewCockpitPromptSlot({
+      slot: "landing_recap",
+      project: projectWithRules,
+      memory: sampleMemory,
+      repoFullName: "acme/nexus-go",
+      locale: "zh",
+    });
+    expect(previewZh).toContain("深度落地总结与规则提炼");
+    expect(previewZh).toContain("CORE-2");
   });
 });

@@ -7,5 +7,6 @@ export * from "./memory.ts";
 export * from "./notifications.ts";
 export * from "./plugins.ts";
 export * from "./pulse.ts";
+export * from "./recap.ts";
 export * from "./workflow.ts";
 export * from "./ws.ts";

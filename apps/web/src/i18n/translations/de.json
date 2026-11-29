@@ -5994,6 +5994,162 @@
     " more unfinished items"
   ],
   "a41e55a41f24dccf": "Completing...",
+  "fe8eacdc75b9e476": "Failed to save project standards.",
+  "9fa09099c88d3996": "Starter PRD & UI design rules installed",
+  "5b5bdeed7e8c79bd": "Enter both a title and specification content before saving.",
+  "9940cf0e8360e288": "Standard saved to project hub",
+  "6fa19180a6beca7d": "Standard updated",
+  "ce14d34daa5924b4": "Auto-inject into AI enabled",
+  "4f554bbe2da0d081": "Set to reference only",
+  "4900f44b870535b4": "Standard removed",
+  "0183f15e21208e8e": "Enter a valid https:// or http:// URL.",
+  "d5cfa408a69b9b10": "This reference link is already attached.",
+  "9824e2dd0c46ed49": "PRD Standards",
+  "bf99598cdd048db9": "PRD Standard",
+  "42d594fa3a1a2f44": "Product requirements structure, user journeys, acceptance criteria, and non-goals.",
+  "0b8cf954e0a0dedc": "UI & Prototype Rules",
+  "15d9fca3bb9f15e5": "Design tokens, light/dark themes, layout rhythm, accessibility, and interactive prototype guidelines.",
+  "79cb5d5736dce9ef": "Engineering & Docs",
+  "86905f5585d46c07": "Architecture boundaries, PR size budgets, branch conventions, testing, and definition of done.",
+  "4e9c69b8c05b22c7": "General Docs",
+  "4ef541755ce3cead": "General Doc",
+  "f6ffe3d93b9ba81f": "Shared project glossary, domain context, onboarding guides, and cross-functional playbooks.",
+  "a01d28d89199e161": "{count, plural, one {{count} active standard injected into AI} other {{count} active standards injected into AI}}",
+  "884ccae1bd878194": "Standard categories",
+  "04895aadab312ca3": "New Standard / Doc",
+  "876f65f8e9ae6e97": "Untitled Standard Draft",
+  "dedb1ee5925ccce2": "Document category",
+  "99c3b78a05b4ff96": "Document view mode",
+  "79e79ac42f004893": "e.g. UI & Interactive Prototype Design Guidelines",
+  "5b1d134abdba0af5": "Concise one-line takeaway shown in the standards list",
+  "2bc9446f6c7f61dc": "Untitled Standard",
+  "55920c129b0d932c": "Auto-inject into AI prompts",
+  "c4275f4f0bd253c0": "AI PRD",
+  "1fd89fc8ca46eeeb": "AI Prototype",
+  "f1f4c02b07e9422d": "Issue Dispatch",
+  "887a30a2d4f8962f": "Dev Branch",
+  "9c1aeaadd1fa4692": "PR Audit",
+  "fe90f50b5c2cfd64": "PR Fix",
+  "7c905f5c373b9d01": "Governance",
+  "d10677c6dc2a92d3": "Landing Recap",
+  "31db62fab50290b6": "Remove reference link",
+  "d91cb06927884913": "Add reference URL",
+  "8e0466ce026a13b3": "https://figma.com/design/... or https://storybook.example.com",
+  "068735d50e6b2d2e": "Rule and standard Markdown specification",
+  "74ceb946c256f2ef": "## Design & Delivery Rules\n- Define clear acceptance criteria before coding...\n- Always use semantic theme tokens for light & dark modes...",
+  "0c53754e4868ee8a": "No specification content written yet. Switch to Edit to author guidelines.",
+  "10f73aa413af3380": "Choose or create a project to manage PRD standards, UI & Prototype design rules, and engineering documentation.",
+  "e1fce1105261ca63": "New Standard / Doc",
+  "0109992ec6ee5cb4": "Load Starter Rule Pack",
+  "44f3f8dee652216b": "Prompt Templates",
+  "a6a2463cad5f7933": "Enabled PRD rules, UI & Prototype design guidelines, and engineering standards are automatically injected into every AI PRD, Prototype, Dev, and PR Audit session across the team.",
+  "6f09453cfb4573bc": "Design Rules & Documentation Hub",
+  "3253f86e3f045dae": [
+    "PRD: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "a411e3aedb958234": [
+    "UI / Prototype: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4422172bc8917b58": [
+    "Engineering: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "74c2235165404cf2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Standards & Specs"
+  ],
+  "eaaec711fe8c049b": "No PRD rules or UI design standards yet",
+  "57c6497c46a6280d": "Install the starter pack to bootstrap PRD specs, UI & Prototype design rules, and engineering standards. U3 Code injects active rules into every AI session automatically.",
+  "3dfe56569e8de009": "Install Starter PRD & UI Design Rules",
+  "de42b49fa73b735a": "Create Custom Standard",
+  "3e89121d6273b9dd": "Project Standards & Docs",
+  "cc7aa34dc5cd67b7": "Unsaved draft",
+  "07ee1606f375bac9": "No standards in this category",
+  "66f854f09cc62e39": "Create a focused rule document or switch back to All.",
+  "343cd0925ff4fc35": "AI Active",
+  "6881d4886df36898": "Reference only",
+  "bd3f1fe59737949c": "Modified",
+  "967041b849bd5213": "New Standard",
+  "f1c2b5efcc7cc7e7": "Unsaved changes",
+  "2641e96ead74fb75": "Synced",
+  "601481e7244a0759": [
+    "Updated ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " by",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "04653200ff39e7a0": [
+    "Updated ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "f5b66c481aa3e4df": "Bearbeiten",
+  "fa7abddc6635a0c7": "Preview",
+  "0213925c78e88e20": "Create Standard",
+  "97585565390197f6": "Verwerfen",
+  "aba29e77e52bca46": "Delete",
+  "3ac8ed47fe50bd34": "Title",
+  "c710ee112651e1dd": "Summary",
+  "f84818c416d680b8": "Auto-inject into AI prompts",
+  "cbe70b2691063135": "Reference Only",
+  "76b81e8da66c777c": "Automatically attached to matching AI workflow prompts:",
+  "211f56fc079b5149": "Kept in the team hub as human documentation without injecting into AI prompts.",
+  "ad8a28fbe9627160": "Reference Links (Figma, Storybook, Wiki, Repo Docs)",
+  "32c180288c58c372": "No external design system or repository links attached yet.",
+  "98abe05eaedcacda": "Add Link",
+  "5bba6e2ca37f9b44": "Rule & Standard Specification (Markdown)",
+  "4da990f62b5c466d": "Formatted Specification Preview",
+  "7a31c20db3bcf647": "Supports headings, bullet checklists, bold text, code, and links",
+  "6bef650ad68f5c97": "Select or create a standard",
+  "cc57f557235c17f8": "Choose a document from the left rail, switch categories, or author a new PRD or UI design rule for your team.",
+  "af15876a8c356228": "Delete standard document?",
+  "2c8b18d40fe26049": [
+    "Remove ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " from ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    ". Active AI prompts will immediately stop receiving this rule."
+  ],
+  "20217495d08d5a3b": "Deleting...",
+  "f43b6a2c3fe04706": "Delete Standard",
   "bd8e87512fd9bdf2": "Nicht zugewiesen",
   "8a64a5cbb3f18acd": "Target {date}",
   "af4706ab3403ca6c": "Now",
@@ -6195,10 +6351,38 @@
   "2543655df54b5176": "Active",
   "3936acf8eb63078c": "Standing By",
   "ac58b04246049bce": "{timestamp} (Latest)",
+  "63a6d8779fac79ad": "Project update published",
+  "a966d8f67be618c0": "Failed to publish project update.",
+  "9cea2c5f8c6a9cf7": "Project update removed",
+  "0ef4cba6aa83a3da": "Failed to remove project update.",
+  "b50d1497849d3c54": "On Track",
+  "bc32a29716dcc59f": "At Risk",
+  "910df00b661b97df": "Off Track",
+  "a05ab8216b7141a8": "Landing recap shared to Team Board",
+  "c664867e4d194750": "Markdown copied to clipboard",
+  "2a8c4a4510a210f5": "Could not copy to clipboard",
+  "545b424214158c37": "Adopted rule into AI-injected project standards",
+  "b97daf224db769b6": "Failed to adopt project standard.",
+  "dcab6f503e3ab90c": "Added team directive to project memory",
+  "b739580fda2e7593": "{count, plural, one {{count} project update} other {{count} project updates}}",
+  "c3b8ec2a7d524d0f": "{count, plural, one {{count} shipped item} other {{count} shipped items}}",
   "62d41707a9ff2d8f": "{count, plural, one {{count} digest} other {{count} digests}}",
   "105ad224e81be9e2": "{count, plural, one {{count} active directive} other {{count} active directives}}",
-  "af352babc183d32d": "{count, plural, one {{count} decision} other {{count} decisions}}",
-  "cf23b547672aee09": "Memory & Digests sections",
+  "9b5062b50ff7e40a": "Recaps and memory sections",
+  "e237d16cc09ff361": "{count, plural, one {{count} active rule} other {{count} active rules}}",
+  "98d81cc1bd31c72d": "{inFlight} in flight · {blocked} blocked",
+  "d1f11b4a04ed6557": "Avg {velocity} pt / cycle",
+  "edda1da1135c7fd5": "{pct}% acceptance verified",
+  "e2a424af7fc9f6d4": "Project update health status",
+  "7b0b50a21ec9e2b9": "Recap view mode",
+  "4da0fa35649380e2": "Project update title",
+  "ecac41e6f852c09d": "Project update title...",
+  "9a7b5a7bbcefa216": "Landing recap Markdown",
+  "a97c909ba50b4817": "Summarize shipped items, metrics, blockers, and next focus...",
+  "ff0c410f9b2665a6": "UI & Prototype",
+  "82a57ac93948d07d": "Engineering",
+  "81d0d1e78b196630": "Allgemein",
+  "1263679ae497d83c": "Delete project update",
   "62570d4bfe4ab517": "Manuell",
   "077ca0a8bb1aea28": "Daily",
   "526889161cc9be28": "Digest history",
@@ -6208,10 +6392,12 @@
   "31e4cd294be7530f": "High",
   "b2ac3183408cf717": "Medium",
   "af3d81238e8baedd": "Low",
+  "0ca2cf77a068e3a4": "Deep AI Recap Session",
   "632e5e8dddeed0c4": "Synthesizing...",
   "6cbcd905527b516c": "Generate Digest",
-  "99dedc2bc6ceb034": "Executive delivery summaries paired with locked owner directives, architecture decisions, and recurring risk patterns.",
-  "4363bf8734c20897": "Knowledge & Digests Studio",
+  "8c5115f221fd1ebf": "Docs & Rules",
+  "5e0014eff0c3f589": "Auto-synthesize landed delivery recaps, distill reusable design and engineering rules from past work, and maintain living project memory.",
+  "7473c3365be76e1c": "Landing Recaps & Project Memory",
   "5be3259dc52851fc": [
     "v",
     {
@@ -6220,14 +6406,44 @@
       "v": "v"
     }
   ],
-  "c7f13a4258958256": "Project Memory & AI Digests",
+  "b09e18a1becdea58": "Landing Recaps",
   "d39e327a79d9b189": "AI Digests",
-  "505855dadb216423": "Directives & Memory",
+  "b02ea74d2f77e773": "Memory & Directives",
+  "62b38196350a6df8": "Shipped Items",
+  "a94d71ed312ee878": "Points Delivered",
+  "8d6c418aa759674f": "Completed story points",
+  "1fad7eb4c18b7630": "Merged PRs",
+  "c5857ec820590db9": "Audited pull requests landed",
+  "2152c5cc32a18f86": "AC Verified",
+  "e6224a3060aaa526": "Acceptance checklist items",
+  "61941568b7a2bde6": "Auto-Synthesized Landing Recap",
+  "3b258c211d47a43b": "Off Track",
+  "54d49a79b52dfca6": "Reset Auto-Draft",
+  "0d1cd0d1ef60d3b7": "Shipped:",
+  "7faeddc78804cf61": "Switch to Edit to compose a project update, or complete work items to auto-synthesize landing highlights.",
+  "00a33bc265248176": "Publish Project Update",
+  "1f6480e612144180": "Sharing...",
+  "ac2545a55edc3f27": "Share to Team Board",
+  "35e6a3f0a96bd8eb": "Copy Markdown",
+  "c684b6f04953b2eb": "Manage Docs & Rules",
+  "0c70f7f39f168815": "Auto-Distilled Lessons & Rule Suggestions",
+  "aaf8e53fe2a31ccb": "Concrete delivery patterns extracted from your work items, pull requests, and project memory. Adopt any lesson into AI-injected standards or locked team directives in one click.",
+  "36181b3a994e83da": "Adopted",
+  "d9fefd13272b43fd": "In Design/Doc Rules",
+  "a87d4839aada0b24": "Adopting...",
+  "57f8c9ac5310832f": "Adopt as Design/Doc Rule",
+  "8fb2f73279c9ffcb": "Directive Locked",
+  "4b68fdc64d796b73": "Add as Team Directive",
+  "33833c8b626681e5": "Published Project Updates",
+  "3f2583fd2679962b": "No project updates published yet. Review the auto-synthesized landing recap above and publish it to start a chronological project delivery log.",
+  "ffd3cdd328e21c9d": "Copy",
   "6c8d6cd9dd21c88f": "No digests generated yet",
   "6efbfe93493475c4": "Synthesize recent work item pulses and pull request activity into an executive summary and update living project memory.",
   "d5c7b266de6a8357": "Generate First Digest",
   "b67620f63a741e99": "Executive Digest",
   "0dde92a0e2d0258a": "Neueste",
+  "4f145a5789eb001b": "Looking for PRD specifications, UI/Prototype design guidelines, or engineering standards injected into AI prompts?",
+  "bdff361091add579": "Open Docs & Rules",
   "54215028cfd71cd2": "Owner Directives",
   "2ae46a9c5f1b39f4": "Locked project rules preserved against AI overwrite during digest synthesis.",
   "049040d878a146a4": "No directives locked yet. Add permanent engineering or release guardrails below.",
@@ -6262,7 +6478,6 @@
   "f609ec8dc0b7a17b": "Overdue",
   "c8e37c2eefdc7602": "Open Item",
   "cf9e5b3a2eef38b1": "Intake",
-  "c4275f4f0bd253c0": "AI PRD",
   "7ab7573c6034efa6": "Prototype",
   "caaba3154aaea948": "Issue",
   "60722b149ee0dfbc": "Dev",
@@ -6280,11 +6495,13 @@
   "eab25cc34c027952": "Proto",
   "c25dc7daa1f8d57f": "Issue #{num}",
   "d788a776a5c7a2cf": "Delivery Studio",
+  "bfe0f80edeb6997c": "End-to-End Delivery Flow",
   "e7db4d7111d9b355": "Delivery Health",
   "a88151970a94348d": "Agile Cadence & Roadmap",
   "a86999d3f782f1cc": "Overcommitted",
   "9cba77685cbe4174": "At risk",
   "a7c61af714a2ee0c": "Healthy pace",
+  "cde229f5193c7b4a": "Latest Landing Recap",
   "07d6fa6782df34fc": "Delivery Pipeline",
   "ce50e9f2f3c932aa": "Priority Next Actions",
   "9ba7ae80f789850f": "Active Now",
@@ -6645,6 +6862,293 @@
     " Delivery Studio"
   ],
   "67008e2eb7b63e13": "End-to-End AI Delivery Pipeline",
+  "2871f79e96f558a2": "End-to-End Delivery Flow",
+  "51a7c1e325598022": "Triage to shipped recap · click any stage",
+  "f9e21681de4848cf": "Triage Inbox",
+  "a646243e1be5de30": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " untriaged item"
+          ]
+        },
+        "other": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " untriaged items"
+          ]
+        }
+      },
+      "t": "p"
+    }
+  },
+  "f2b1f791e13644d9": "0 untriaged · clear",
+  "dc811539694ec233": "Docs & Design Rules",
+  "c0f78b12142249a2": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " PRD/UI rule active"
+          ]
+        },
+        "other": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " PRD/UI rules active"
+          ]
+        }
+      },
+      "t": "p"
+    }
+  },
+  "8d445bb41ab778fb": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " doc saved"
+          ]
+        },
+        "other": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " docs saved"
+          ]
+        }
+      },
+      "t": "p"
+    }
+  },
+  "309ba7265f514ba4": "Configure PRD & UI rules",
+  "8d1c27e6126cdf5a": "Roadmap & Cycles",
+  "9f89fe0df794be02": [
+    "Cycle ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "k": "_gt_value_4",
+                "v": "v"
+              },
+              " phase"
+            ]
+          },
+          "other": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "k": "_gt_value_4",
+                "v": "v"
+              },
+              " phases"
+            ]
+          }
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "0f5be1630c432c34": [
+    "Cycle ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " active"
+  ],
+  "6fb905f3596d6035": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " phase"
+          ]
+        },
+        "other": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " phases"
+          ]
+        }
+      },
+      "t": "p"
+    }
+  },
+  "98cc429a020a59a0": [
+    "Cycle ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " planned"
+  ],
+  "e13b343b601955b4": "Plan cycles & phases",
+  "c6188427676206be": "Board & PR Audit",
+  "6c8456630b4f0c9f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " in flight ·",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "k": "_gt_value_4",
+                "v": "v"
+              },
+              " PR"
+            ]
+          },
+          "other": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "k": "_gt_value_4",
+                "v": "v"
+              },
+              " PRs"
+            ]
+          }
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "88f8479f6b373cbb": "Ship & Landing Recap",
+  "cb28233455516e05": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " landed ·",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "k": "_gt_value_4",
+                "v": "v"
+              },
+              " recap"
+            ]
+          },
+          "other": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "k": "_gt_value_4",
+                "v": "v"
+              },
+              " recaps"
+            ]
+          }
+        },
+        "t": "p"
+      }
+    }
+  ],
   "e48c6b7fd350de5d": "Delivery Completion",
   "7aaefa4d298eae7a": "No work items yet",
   "d353cb4ba32e0029": {
@@ -6886,6 +7390,10 @@
     " more on roadmap"
   ],
   "92014f44bb1df9aa": "Organize work into Now / Next / Later development phases",
+  "794ae48fe11a0037": "Latest Landing Recap",
+  "55c399fd7f96e983": "Open Landing Recaps",
+  "55be3c2c298ee2a6": "Auto-summarize what shipped and distill reusable rules from your project history",
+  "f6d6bfd722722ec8": "Generate Landing Recap",
   "91771d5a5ea24daf": "Delivery Pipeline",
   "333b345bef12bd0d": "Priority Next Actions",
   "06cdfb1397a96b2a": "Highest-leverage team decisions",
@@ -7092,12 +7600,32 @@
   "df2dee75c4cdeacb": "Project directives saved",
   "f348cfbe63c2f821": "Failed to save directives.",
   "412f8246462e73f0": "Failed to post board message.",
+  "e65cfbc99892f19f": "Add a local repository in the sidebar to launch AI PRD threads.",
+  "5c3c44b58dd2d145": "Add a local repository in the sidebar to launch an AI Landing Recap thread.",
+  "4d59d8fbf87b9204": "Workspace",
+  "5daa5ff908c5d6d2": "Overview",
+  "72dd20dc637997a2": "Triage Inbox",
+  "7ef98c185d5075a4": "Plan & Standards",
+  "e46c49d1966089ff": "Docs & Rules",
+  "184bbdd246744957": "Roadmap",
+  "05209801256d66b3": "Cycles",
+  "a9ef828c50ff6e5a": "Build & Ship",
+  "ae0ee1716304cd29": "Board",
+  "6b5e32fbfca3487f": "Timeline",
+  "79636ed573f1bcdb": "PR Reviews",
+  "baf6ea61fce3c213": "Releases",
+  "d334052e3adbe91d": "Recaps & Team",
+  "5e1f38c57b3decd4": "Landing Recaps",
+  "4c870f8b415bee3b": "Team Board",
+  "0031b0757899c9de": "Members",
+  "7e37990485496b78": "Expand cockpit navigation",
+  "06fccc5355850b1d": "Collapse cockpit navigation",
   "a251b778c698fb5f": "Team Cockpit",
   "5b37ad9bc5c0a238": "Refresh Cockpit",
   "4aa5b9019ae1c7d6": "Workspace Setup",
   "83c0c69e5ed0da1a": "Disconnect Team Hub",
   "6f7365140d6dad78": "Team Cockpit views",
-  "d122625a34387342": "Delivery views",
+  "acecb1c32fc10f71": "Team Cockpit navigation",
   "bacdd15aec092aeb": "Full Delivery",
   "26320239d4f004be": "Lean",
   "1069e7fe163016f6": "Dual-Branch Bot-Gated",
@@ -7136,22 +7664,14 @@
   "e4a98dfc9d0c4ce8": "Acceptance criteria progress",
   "71714d4cdeaaff93": "Advance to {nextStageLabel}",
   "5d2cedf4b8b28251": "Team Cockpit",
-  "9a06fd459ce858b9": "Live",
-  "385c7017261a4ef6": "Overview",
-  "c77627970cfeffc8": "Board",
-  "77778bad196b035f": "Members",
-  "181b0dbec742e84d": "Delivery",
-  "675fc3b8f915eff4": "Memory",
   "d5f7866df2e1fb25": "Bot Blocked",
+  "9a06fd459ce858b9": "Live",
+  "8b25153390e240fe": "New Item",
   "b21e23bd6421075c": "No server environment connected",
   "61fa83cc913b23f4": "Connect to a U3 Code server environment first to use Team Cockpit.",
   "daee9e8b51384a85": "Checking Team Hub connection...",
-  "c52aa90725eb6943": "Roadmap",
-  "0a510177c1afaab9": "Cycles",
-  "f1f55521bea76543": "Board",
+  "f1d89e6e49ff2873": "Board",
   "82f70a50364b9d1d": "Timeline",
-  "814aade7dfdcc32c": "PR Triage",
-  "72d72a452aed7f1d": "Releases",
   "013dfe4a2448e211": [
     {
       "i": 1,
@@ -7160,8 +7680,8 @@
     },
     " repos"
   ],
+  "f1f55521bea76543": "Board",
   "dc6de46021f4f9ec": "List",
-  "8b25153390e240fe": "New Item",
   "e18bc1817ce7cafc": "Has PR",
   "5ac9d0f2398c6efe": "My Items",
   "166dce8b067ef85d": "All assignees",
@@ -7208,7 +7728,6 @@
     }
   ],
   "e7b92257fbfb7171": "Capture requirement scope, design tier, owner, and timeline, or launch an AI PRD thread right away.",
-  "3ac8ed47fe50bd34": "Title",
   "3292cd5da3cb3692": "Scope & Schedule",
   "6d1395f41c06e0c9": "Typ",
   "db89367b182189de": "Priority",
@@ -7221,6 +7740,16 @@
   "5535e6671cf50d2f": "Milestone / Phase",
   "8a94487c75cbb70e": "Roadmap Horizon",
   "7b73ddbaf4662912": "Context & Requirement Brief",
+  "4062f60ac875c430": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " PRD/UI rules active"
+  ],
+  "c81f4bb92d9baf64": "No PRD/UI design rules configured yet",
+  "7414f49a95993807": "Manage Rules",
   "1c508fd19da54d0e": "Target Local Repository (for AI PRD)",
   "55faffd674513a7b": "Requirement Brief / Problem Statement",
   "e57c0e2c14720521": "Launching PRD...",
@@ -7253,7 +7782,6 @@
   ],
   "6416b7311c352cde": "AI Draft PRD",
   "9a84910ad92ba010": "Used when drafting structured PRDs, acceptance criteria, and technical design tiers.",
-  "1fd89fc8ca46eeeb": "AI Prototype",
   "cb27521771aab0f2": "Used when generating interactive clickable UI prototypes from a PRD.",
   "89b880192d85aa66": "Submit GitHub Issue",
   "a30bd273b0abf1ab": "Used when creating labeled GitHub issues and handing off to an assignee on the Board.",
@@ -7265,10 +7793,13 @@
   "9aae8bb9a8efb013": "Used when an agent resolves automated reviewer findings or CI failures.",
   "cc9251a0df2eceb9": "Repo Governance Bootstrap",
   "ed5b8b0d8a0582fb": "Used when auditing or bootstrapping .github templates, CI workflows, and labels.",
+  "4bfae0759bd42005": "Auto Landing Recap & Retro",
+  "69d17be466842f6e": "Used when AI synthesizes shipped work, merged PRs, and team lessons into a delivery recap.",
   "1e6e739652f8deae": "Team prompt template saved",
   "d00091739b68a5fd": "Prompt reset to localized default",
   "4fd01f450f9d39a2": "Failed to save prompt template.",
   "42edf335b8d3d979": "Choose or create a project to customize shared AI workflow prompts for your team.",
+  "2d87998bb9569b00": "Design & Doc Rules",
   "d01c07822c578e63": [
     "Customize the AI instructions used across this project's delivery stages. Saved templates sync to every teammate in ",
     {
@@ -7304,9 +7835,7 @@
   "d57d743c8604e2ff": "Workflow Stages",
   "d79d36f4e71d6a52": "Team Custom",
   "bf4cb81b996457d7": "Built-in Default",
-  "f1c2b5efcc7cc7e7": "Unsaved changes",
   "23a1fab789f1ee0c": "Hide Preview",
-  "fa7abddc6635a0c7": "Preview",
   "97431a3b95c03c29": "Reset Default",
   "f3e853a3b645fd90": "Save Template",
   "7840818b1556a848": "Click a placeholder to insert",
@@ -7509,7 +8038,6 @@
   ],
   "940c70e9932f201b": "Safe Git Tag & Back-Merge Commands",
   "27589377aaa7776b": "Never squash-merge main → dev; tags are immutable.",
-  "ffd3cdd328e21c9d": "Copy",
   "1e6dcd9abc1293bd": "Plan Cross-Repo Release",
   "6dd9e4f0371d430c": "Select work items to include, auto-generate repository snapshots and release notes, and define the rollback plan.",
   "ff80756f16cf2ab8": "Version Label",
@@ -7681,7 +8209,6 @@
     },
     " from the roadmap? You can always create a new phase later."
   ],
-  "20217495d08d5a3b": "Deleting...",
   "f1abf1253cd2d294": "Delete Milestone",
   "04ba993d1fb6528e": "Full delivery (Scoping → PRD → Dev → QA → Review → Staging → Done)",
   "5dc0780fddf4bccd": "Lean (Backlog → In Progress → Review → Done)",
@@ -8226,6 +8753,63 @@
     " core events by default (digest ready, bot-blocked PR, ready for human review, blocker attention, and release ready)."
   ],
   "ab1a69a25ba51db8": "AI Reviewer",
+  "053cda16bb716a6e": "Accepted {code} into {cycleName}",
+  "e4160772a05326ac": "Failed to schedule work item into active cycle.",
+  "9ce5fb4715339d58": "Cleared phase for {code}",
+  "64d002d8d5689d78": "Failed to assign phase.",
+  "7d505f07956e6ceb": "Deferred {code} to Later",
+  "5eba9995fc72b77b": "Failed to defer work item.",
+  "1b1b35265a0589e4": "{count, plural, one {{count} item to triage} other {{count} items to triage}}",
+  "9dff0bf3ef24ab7a": "{count, plural, one {{count} missing PRD} other {{count} missing PRDs}}",
+  "3c492f83df6cec06": "{count, plural, one {{count} unassigned} other {{count} unassigned}}",
+  "0f7be749eeccce2b": "{count, plural, one {{count} orphan PR} other {{count} orphan PRs}}",
+  "83b48e4af76e0401": "Triage inbox queue filter",
+  "240045a86e323156": "Search triage queue",
+  "bc659723fca3459d": "Filter by code, title, phase...",
+  "50c1a2059ce57898": "Assign phase",
+  "2df8e3264a57037a": "No phase",
+  "16e4b33591b8b11d": "CI Failed",
+  "155b3d90d17dc300": "CI Passed",
+  "0dc6130c586cdf2c": "CI Pending",
+  "d74e1002cf362372": "Choose or create a project to triage incoming requirements, assign cycles and phases, and link orphan pull requests.",
+  "ac62cbcd0b2d7f78": "Review new ideas, missing PRDs, unscheduled work items, and orphan PRs before pulling them into active delivery cycles.",
+  "bfdd16d478cc77f7": "Linear Triage Inbox",
+  "d680b1f624009667": [
+    "Active: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "61cb2e95ede430d9": "Incoming Requirements & Unassigned Work",
+  "afdb6acf8c82dfaf": "Needs Triage",
+  "7baab919e6a0f019": "All Active Backlog",
+  "22058578db468ca7": "Triage inbox is clear",
+  "d0bb4a1f3ff4a058": "Triage inbox is clear. Every active requirement is scoped and scheduled.",
+  "bb469a6e1b6bcad1": "View Active Backlog",
+  "b7f6a90b19ed57f8": "Requirements Needing Triage",
+  "a1ed072ee8854713": "Active Backlog Queue",
+  "703b275036eb36df": "No requirements match the current search filter.",
+  "ed4b20907e41c526": "All active requirements are triaged. Review any orphan pull requests below.",
+  "3e2e4940c7332c07": "Suche leeren",
+  "11abf926b7c35e41": "Later",
+  "0fca9483409c8c56": "No PRD",
+  "16e84c4a245c1d46": "Unscheduled",
+  "f0abfc67a1df609f": "No Phase",
+  "cdfb04f9e7b17df9": [
+    "Accept to ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "947cca861b13a187": "AI Draft PRD",
+  "c49ae17f8b63976f": "Orphan Pull Requests",
+  "283da69b8a725dd0": "Open pull requests not yet linked to a tracked requirement. Inspect and link them so delivery metrics and release gates stay accurate.",
+  "18cba1fa9e396171": "Oversized diff",
+  "5087fd3b3305bca6": "Inspect & Link PR",
   "5c412fd3159e13f3": "{count, plural, one {{count} open PR} other {{count} open PRs}}",
   "484cd83bb303bab8": "Pull Requests durchsuchen",
   "aa06ab58f10f5d47": "Search PR, repo, author, branch...",
@@ -8293,7 +8877,6 @@
   "3bd59ea5dbbe02b4": "Publish Pulse",
   "95f9260d1f06a412": "Failed to load work item details.",
   "ba8c42a8aa1a7f19": "Issue & Assign",
-  "887a30a2d4f8962f": "Dev Branch",
   "241aed17395076f3": "PR & Review",
   "8a301564036aedfc": "Generate spec, design tier, and acceptance criteria",
   "a2e57de03802b676": "Build a clickable UI preview from the PRD",
@@ -8330,7 +8913,6 @@
   "65442a07a2e269fa": "Open Blocking PR",
   "2f8019822f98012a": "No specification yet. Draft a structured PRD with design tier and acceptance criteria.",
   "e05f828b4ca93e88": "Opening...",
-  "947cca861b13a187": "AI Draft PRD",
   "9cd358b9b97bffb8": "PRD is in place. Generate a clickable interactive prototype to validate the experience early.",
   "02be47bc4300c62d": "AI Prototype",
   "c53852ddcd0357f2": "Dispatch a labeled GitHub Issue to align scope and track implementation handoff.",
@@ -8372,7 +8954,15 @@
   "99099b67fbe23e4d": "AI Delivery Studio",
   "517ee0a8bdff25d7": "Add a local repository in the sidebar first.",
   "8785ce94c9b54fab": "Manage Prompts",
-  "f5b66c481aa3e4df": "Bearbeiten",
+  "eb5abf8801b1d35d": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " rules linked"
+  ],
+  "58750110d64a1817": "Default rules",
   "164089f71311dee9": "Specification (PRD)",
   "e38499a71bad2434": "Acceptance Criteria",
   "bae92da3bd147fa4": "Completion progress",
@@ -10104,7 +10694,6 @@
     "“"
   ],
   "335f16c766b675f9": "Die Hosts wurden danach durchsucht. Versuche weniger Wörter oder suche nach Nummer, Autor oder Branch.",
-  "3e2e4940c7332c07": "Suche leeren",
   "d4d9c45940115f92": "Alle",
   "75126f06bdfcb493": "Nur Entwürfe",
   "154a81ff56965d6b": "Entwürfe ausblenden",
@@ -14428,7 +15017,6 @@
       }
     }
   ],
-  "97585565390197f6": "Verwerfen",
   "c0fce4a3555c5c17": "Verbinden",
   "0d1eba54ff075d77": "Verwenden",
   "035dc7d3b0f3e526": "Thread-Titel und andere generierte Texte",
@@ -15025,7 +15613,6 @@
   "514934c5c2d1d6ae": "Dieser Checkout ist im ausgewählten Projekt und in der ausgewählten Umgebung nicht mehr verfügbar.",
   "766892e19b165adf": "Dieses Projekt hat keinen Checkout in dieser Umgebung.",
   "1c563d7e36c759af": "Die Umgebung dieses Checkouts ist nicht mehr verfügbar.",
-  "81d0d1e78b196630": "Allgemein",
   "afda415d2d75a5d3": "Chat",
   "4beeab8d1814b251": "Diffs & Pull Requests",
   "3b958faa12d54484": "Tastenkürzel",

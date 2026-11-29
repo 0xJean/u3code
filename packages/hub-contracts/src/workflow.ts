@@ -34,6 +34,7 @@ export const CockpitPromptSlot = Schema.Literals([
   "pr_audit",
   "pr_fix",
   "repo_governance",
+  "landing_recap",
 ]);
 export type CockpitPromptSlot = typeof CockpitPromptSlot.Type;
 
@@ -45,6 +46,7 @@ export const COCKPIT_PROMPT_SLOTS: ReadonlyArray<CockpitPromptSlot> = [
   "pr_audit",
   "pr_fix",
   "repo_governance",
+  "landing_recap",
 ];
 
 export const AgileHorizon = Schema.Literals(["now", "next", "later"]);
@@ -85,6 +87,44 @@ export const ProjectCycle = Schema.Struct({
 });
 export type ProjectCycle = typeof ProjectCycle.Type;
 
+export const ProjectStandardCategory = Schema.Literals([
+  "prd",
+  "ui_prototype",
+  "engineering",
+  "general",
+]);
+export type ProjectStandardCategory = typeof ProjectStandardCategory.Type;
+
+export const ProjectStandardDoc = Schema.Struct({
+  id: Schema.String,
+  category: ProjectStandardCategory,
+  title: Schema.String,
+  summary: Schema.optional(Schema.String),
+  contentMarkdown: Schema.String,
+  referenceUrls: Schema.optional(Schema.Array(Schema.String)),
+  injectIntoAi: Schema.Boolean,
+  updatedAt: Schema.optional(Schema.String),
+  updatedBy: Schema.optional(Schema.String),
+});
+export type ProjectStandardDoc = typeof ProjectStandardDoc.Type;
+
+export const ProjectUpdateHealth = Schema.Literals(["on_track", "at_risk", "off_track"]);
+export type ProjectUpdateHealth = typeof ProjectUpdateHealth.Type;
+
+export const ProjectUpdateEntry = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  health: ProjectUpdateHealth,
+  summaryMarkdown: Schema.String,
+  cycleId: Schema.optional(Schema.NullOr(Schema.String)),
+  periodLabel: Schema.optional(Schema.String),
+  shippedCodes: Schema.optional(Schema.Array(Schema.String)),
+  deliveredPoints: Schema.optional(Schema.Int),
+  createdBy: Schema.optional(Schema.String),
+  createdAt: Schema.String,
+});
+export type ProjectUpdateEntry = typeof ProjectUpdateEntry.Type;
+
 export const WorkflowConfig = Schema.Struct({
   preset: WorkflowPresetKind,
   stages: Schema.Array(WorkflowStage),
@@ -93,6 +133,8 @@ export const WorkflowConfig = Schema.Struct({
   promptTemplates: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   cycles: Schema.optional(Schema.Array(ProjectCycle)),
   milestones: Schema.optional(Schema.Array(ProjectMilestone)),
+  standards: Schema.optional(Schema.Array(ProjectStandardDoc)),
+  projectUpdates: Schema.optional(Schema.Array(ProjectUpdateEntry)),
 });
 export type WorkflowConfig = typeof WorkflowConfig.Type;
 
@@ -231,6 +273,36 @@ export function createWorkflowConfigFromPreset(
       ? { milestones: overrides.milestones.map((m) => ({ ...m })) }
       : base.milestones
         ? { milestones: base.milestones.map((m) => ({ ...m })) }
+        : {}),
+    ...(overrides?.standards
+      ? {
+          standards: overrides.standards.map((doc) => ({
+            ...doc,
+            ...(doc.referenceUrls ? { referenceUrls: [...doc.referenceUrls] } : {}),
+          })),
+        }
+      : base.standards
+        ? {
+            standards: base.standards.map((doc) => ({
+              ...doc,
+              ...(doc.referenceUrls ? { referenceUrls: [...doc.referenceUrls] } : {}),
+            })),
+          }
+        : {}),
+    ...(overrides?.projectUpdates
+      ? {
+          projectUpdates: overrides.projectUpdates.map((entry) => ({
+            ...entry,
+            ...(entry.shippedCodes ? { shippedCodes: [...entry.shippedCodes] } : {}),
+          })),
+        }
+      : base.projectUpdates
+        ? {
+            projectUpdates: base.projectUpdates.map((entry) => ({
+              ...entry,
+              ...(entry.shippedCodes ? { shippedCodes: [...entry.shippedCodes] } : {}),
+            })),
+          }
         : {}),
   };
 }

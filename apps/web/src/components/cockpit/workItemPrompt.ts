@@ -1,15 +1,20 @@
 import {
   COCKPIT_PROMPT_SLOTS,
+  isWorkItemDoneStage,
   readWorkItemLifecycle,
   recommendPrMergeStrategy,
+  selectInjectedStandards,
   standardGitHubLabels,
   suggestWorkItemBranchName,
+  synthesizeProjectLandingRecap,
   type BranchTopology,
   type ChangeRequestAudit,
   type CockpitPromptSlot,
+  type CockpitWorkItemCard,
   type Project,
   type ProjectMemory,
   type ProjectRepo,
+  type ReleaseCard,
   type WorkItem,
 } from "@u3code/hub-contracts";
 
@@ -36,6 +41,7 @@ export const PROMPT_SLOT_VARIABLES: Readonly<Record<CockpitPromptSlot, ReadonlyA
     "workItemId",
     "spec",
     "checklist",
+    "designRules",
     "directives",
     "responseLanguage",
   ],
@@ -48,6 +54,7 @@ export const PROMPT_SLOT_VARIABLES: Readonly<Record<CockpitPromptSlot, ReadonlyA
     "workItemId",
     "spec",
     "checklist",
+    "designRules",
     "directives",
     "responseLanguage",
   ],
@@ -63,6 +70,7 @@ export const PROMPT_SLOT_VARIABLES: Readonly<Record<CockpitPromptSlot, ReadonlyA
     "workItemId",
     "spec",
     "checklist",
+    "designRules",
     "directives",
     "responseLanguage",
   ],
@@ -79,6 +87,7 @@ export const PROMPT_SLOT_VARIABLES: Readonly<Record<CockpitPromptSlot, ReadonlyA
     "workItemId",
     "spec",
     "checklist",
+    "designRules",
     "directives",
     "responseLanguage",
   ],
@@ -94,6 +103,7 @@ export const PROMPT_SLOT_VARIABLES: Readonly<Record<CockpitPromptSlot, ReadonlyA
     "diffBudget",
     "issueCheck",
     "reviewFindings",
+    "designRules",
     "directives",
     "responseLanguage",
   ],
@@ -108,10 +118,29 @@ export const PROMPT_SLOT_VARIABLES: Readonly<Record<CockpitPromptSlot, ReadonlyA
     "reviewFindings",
     "spec",
     "checklist",
+    "designRules",
     "directives",
     "responseLanguage",
   ],
-  repo_governance: ["project", "repo", "topologyLabel", "directives", "responseLanguage"],
+  repo_governance: [
+    "project",
+    "repo",
+    "topologyLabel",
+    "designRules",
+    "directives",
+    "responseLanguage",
+  ],
+  landing_recap: [
+    "project",
+    "repo",
+    "shippedSummary",
+    "inFlightSummary",
+    "velocitySummary",
+    "designRules",
+    "directives",
+    "memoryNotes",
+    "responseLanguage",
+  ],
 };
 
 function normalizeMatchToken(raw: string | null | undefined): string {
@@ -234,6 +263,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{scheduleLine}}",
             "{{specSection}}",
             "{{checklistSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "{{memorySection}}",
             "",
@@ -259,6 +289,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{scheduleLine}}",
             "{{specSection}}",
             "{{checklistSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "{{memorySection}}",
             "",
@@ -287,6 +318,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{prototypeLine}}",
             "{{specSection}}",
             "{{checklistSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## 输出要求",
@@ -307,6 +339,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{prototypeLine}}",
             "{{specSection}}",
             "{{checklistSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## Deliverable",
@@ -333,6 +366,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{issueLine}}",
             "{{specSection}}",
             "{{checklistSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## GitHub Issue 创建规范（`jean-skills/github-team-workflow`）",
@@ -357,6 +391,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{issueLine}}",
             "{{specSection}}",
             "{{checklistSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## GitHub Issue Creation Instructions (`jean-skills/github-team-workflow`)",
@@ -383,6 +418,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{specSection}}",
             "{{previewSection}}",
             "{{checklistSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "{{linkedPrsSection}}",
             "",
@@ -410,6 +446,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{specSection}}",
             "{{previewSection}}",
             "{{checklistSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "{{linkedPrsSection}}",
             "",
@@ -440,6 +477,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{specSection}}",
             "{{checklistSection}}",
             "{{reviewFindingsSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## GitHub 团队协作检查项",
@@ -461,6 +499,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{specSection}}",
             "{{checklistSection}}",
             "{{reviewFindingsSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## GitHub Team Workflow Checks",
@@ -485,6 +524,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{specSection}}",
             "{{checklistSection}}",
             "{{reviewFindingsSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## GitHub 团队协作检查项",
@@ -506,6 +546,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "{{specSection}}",
             "{{checklistSection}}",
             "{{reviewFindingsSection}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## GitHub Team Workflow Checks",
@@ -525,6 +566,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "分支拓扑：{{topologyLabel}}",
             "{{projectLine}}",
             "{{repoLine}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## 非破坏性审计原则",
@@ -554,6 +596,7 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "Workflow Topology: {{topologyLabel}}",
             "{{projectLine}}",
             "{{repoLine}}",
+            "{{designRulesSection}}",
             "{{directivesSection}}",
             "",
             "## Non-Destructive Audit Rules",
@@ -577,6 +620,61 @@ export function getDefaultPromptTemplate(slot: CockpitPromptSlot, locale?: strin
             "",
             "## Team Hub Sync",
             "- Summarize audit gaps, created/updated governance files, and any manual GitHub Ruleset actions needed on the Team Board via `hub_board_post`.",
+          ].join("\n");
+
+    case "landing_recap":
+      return zh
+        ? [
+            "基于项目历史交付与代码变更生成深度落地总结与规则提炼",
+            "{{projectLine}}",
+            "{{repoLine}}",
+            "",
+            "## 交付节奏快照",
+            "{{velocitySummary}}",
+            "",
+            "## 已落地工作项与发布",
+            "{{shippedSummary}}",
+            "",
+            "## 进行中与风险阻塞",
+            "{{inFlightSummary}}",
+            "{{designRulesSection}}",
+            "{{directivesSection}}",
+            "{{memorySection}}",
+            "",
+            "## 深度复盘与提炼要求",
+            "- 请全程使用 {{responseLanguage}} 撰写落地总结、风险复盘与规范建议（代码符号、路径与命令保持英文规范）。",
+            "1. 结合本地仓库近期 `git log`、已合并 PR、工作项 PRD 与验收标准，核验真实落地成果，按里程碑/模块输出面向负责人与研发的 Markdown 落地总结（包含：已落地交付、交付指标与质量、风险与阻塞、下阶段重点）。",
+            "2. 从历史返工、超大 PR、缺失 PRD/原型或重复风险中提炼 1–3 条可执行、可复用的团队设计/工程规范，明确每条归属分类（`prd` / `ui_prototype` / `engineering` / `general`）与落地检查标准。",
+            "3. 标出尚未闭环的高优风险与下一迭代最值得优先收口的事项。",
+            "",
+            "## 同步回 Team Hub",
+            "- 使用 `hub_board_post` 在团队协作板发布精炼版阶段落地总结（附已交付工作项编号、关键成果与推荐沉淀的规范条目），方便团队直接采纳为 Project Update 与 Docs & Rules。",
+          ].join("\n")
+        : [
+            "Synthesize Deep Project Landing Recap & Rule Distillation",
+            "{{projectLine}}",
+            "{{repoLine}}",
+            "",
+            "## Delivery Velocity Snapshot",
+            "{{velocitySummary}}",
+            "",
+            "## Shipped Work & Releases",
+            "{{shippedSummary}}",
+            "",
+            "## Active In-Flight & Blockers",
+            "{{inFlightSummary}}",
+            "{{designRulesSection}}",
+            "{{directivesSection}}",
+            "{{memorySection}}",
+            "",
+            "## Deliverable",
+            "- Write the landing recap, retrospective insights, and rule proposals in {{responseLanguage}} (keep code identifiers, paths, and CLI commands in English).",
+            "1. Cross-check recent `git log` commits, merged PRs, work item PRDs, and verified ACs in the repository to verify what truly landed, then produce a crisp Markdown Landing Recap covering: What Landed, Delivery Metrics & Quality, Active Risks & Blockers, and Next Focus.",
+            "2. Distill 1–3 concrete, reusable team standards from actual delivery patterns (oversized PRs, missing specs/prototypes, recurring risks, or ADRs), tagging each with its category (`prd` / `ui_prototype` / `engineering` / `general`).",
+            "3. Highlight open P0/P1 risks and concrete priorities for the next cycle or milestone.",
+            "",
+            "## Team Hub Sync",
+            "- Post a concise recap summary on the Team Board via `hub_board_post` citing shipped codes, key outcomes, and proposed standards so the team can publish it as a Project Update and adopt the rules into Docs & Rules.",
           ].join("\n");
   }
 }
@@ -606,6 +704,65 @@ function formatDirectivesBlock(
   const raw = activeDirectives.map((directive) => `- ${directive.text}`).join("\n");
   const heading = zh ? "## 项目锁定红线指令" : "## Locked Project Directives";
   return { raw, section: `\n${heading}\n${raw}` };
+}
+
+function formatDesignRulesBlock(
+  project: Project | null | undefined,
+  slot: CockpitPromptSlot,
+  zh: boolean,
+): {
+  readonly raw: string;
+  readonly section: string;
+} {
+  const standards = selectInjectedStandards(project?.workflowConfig.standards, slot);
+  if (standards.length === 0) return { raw: "", section: "" };
+  const raw = standards
+    .map((doc) => {
+      const refs =
+        doc.referenceUrls && doc.referenceUrls.length > 0
+          ? `\n${zh ? "参考链接：" : "References: "}${doc.referenceUrls.join(", ")}`
+          : "";
+      return `### [${doc.category}] ${doc.title}\n${doc.contentMarkdown.trim()}${refs}`;
+    })
+    .join("\n\n");
+  const heading = zh ? "## 项目设计规范与文档标准" : "## Project Design & Documentation Standards";
+  return { raw, section: `\n${heading}\n${raw}` };
+}
+
+function formatMemoryNotesBlock(
+  memory: ProjectMemory | null | undefined,
+  zh: boolean,
+): {
+  readonly raw: string;
+  readonly section: string;
+} {
+  const memoryParts: string[] = [];
+  if ((memory?.architectureDecisions.length ?? 0) > 0) {
+    memoryParts.push(
+      `${zh ? "## 相关架构决策（ADR）" : "## Relevant Architecture Decisions"}\n${(
+        memory?.architectureDecisions.slice(0, 5) ?? []
+      )
+        .map((decision) => {
+          const rationaleSuffix = decision.rationale.trim()
+            ? ` (${decision.rationale.trim()})`
+            : "";
+          return `- ${decision.summary}${rationaleSuffix}`;
+        })
+        .join("\n")}`,
+    );
+  }
+  const activeRisks = (memory?.recurringRisks ?? []).filter((risk) => risk.active);
+  if (activeRisks.length > 0) {
+    memoryParts.push(
+      `${zh ? "## 高频项目风险" : "## Recurring Project Risks"}\n${activeRisks
+        .slice(0, 5)
+        .map((risk) => `- [${risk.severity}] ${risk.title} (mitigation: ${risk.mitigation})`)
+        .join("\n")}`,
+    );
+  }
+  if (memoryParts.length === 0) return { raw: "", section: "" };
+  const raw = memoryParts.join("\n\n");
+  return { raw, section: `\n${raw}` };
 }
 
 function formatChecklistBlock(
@@ -698,6 +855,7 @@ export function buildWorkItemThreadPrompt(input: {
     workItem.previewUrls,
   );
   const trimmedSpec = workItem.specMarkdown.trim();
+  const designRules = formatDesignRulesBlock(project, "dev_branch", zh);
   const directives = formatDirectivesBlock(memory, zh);
   const checklist = formatChecklistBlock(workItem, zh);
 
@@ -763,6 +921,8 @@ export function buildWorkItemThreadPrompt(input: {
     previewSection,
     checklist: checklist.raw,
     checklistSection: checklist.section,
+    designRules: designRules.raw,
+    designRulesSection: designRules.section,
     directives: directives.raw,
     directivesSection: directives.section,
     linkedPrsSection,
@@ -789,33 +949,10 @@ export function buildPrdGenerationPrompt(input: {
   const zh = isChineseLocale(locale);
   const lifecycle = readWorkItemLifecycle(workItem);
   const trimmedSpec = workItem.specMarkdown.trim();
+  const designRules = formatDesignRulesBlock(project, "prd", zh);
   const directives = formatDirectivesBlock(memory, zh);
   const checklist = formatChecklistBlock(workItem, zh);
-
-  const memoryParts: string[] = [];
-  if ((memory?.architectureDecisions.length ?? 0) > 0) {
-    memoryParts.push(
-      `${zh ? "## 相关架构决策（ADR）" : "## Relevant Architecture Decisions"}\n${(
-        memory?.architectureDecisions.slice(0, 5) ?? []
-      )
-        .map((decision) => {
-          const rationaleSuffix = decision.rationale.trim()
-            ? ` (${decision.rationale.trim()})`
-            : "";
-          return `- ${decision.summary}${rationaleSuffix}`;
-        })
-        .join("\n")}`,
-    );
-  }
-  const activeRisks = (memory?.recurringRisks ?? []).filter((risk) => risk.active);
-  if (activeRisks.length > 0) {
-    memoryParts.push(
-      `${zh ? "## 高频项目风险" : "## Recurring Project Risks"}\n${activeRisks
-        .slice(0, 5)
-        .map((risk) => `- [${risk.severity}] ${risk.title} (mitigation: ${risk.mitigation})`)
-        .join("\n")}`,
-    );
-  }
+  const memoryNotes = formatMemoryNotesBlock(memory, zh);
 
   const schedule =
     lifecycle.plannedStartAt || lifecycle.dueAt
@@ -843,9 +980,11 @@ export function buildPrdGenerationPrompt(input: {
       : "",
     checklist: checklist.raw,
     checklistSection: checklist.section,
+    designRules: designRules.raw,
+    designRulesSection: designRules.section,
     directives: directives.raw,
     directivesSection: directives.section,
-    memorySection: memoryParts.length > 0 ? `\n${memoryParts.join("\n\n")}` : "",
+    memorySection: memoryNotes.section,
     responseLanguage: resolvePromptLanguageName(locale),
   });
 }
@@ -862,6 +1001,7 @@ export function buildPrototypeGenerationPrompt(input: {
   const zh = isChineseLocale(locale);
   const lifecycle = readWorkItemLifecycle(workItem);
   const trimmedSpec = workItem.specMarkdown.trim();
+  const designRules = formatDesignRulesBlock(project, "prototype", zh);
   const directives = formatDirectivesBlock(memory, zh);
   const checklist = formatChecklistBlock(workItem, zh);
 
@@ -887,6 +1027,8 @@ export function buildPrototypeGenerationPrompt(input: {
       : "",
     checklist: checklist.raw,
     checklistSection: checklist.section,
+    designRules: designRules.raw,
+    designRulesSection: designRules.section,
     directives: directives.raw,
     directivesSection: directives.section,
     responseLanguage: resolvePromptLanguageName(locale),
@@ -930,6 +1072,7 @@ export function buildIssueDispatchPrompt(input: {
       githubIssueNumber: lifecycle.githubIssueNumber,
     });
   const trimmedSpec = workItem.specMarkdown.trim();
+  const designRules = formatDesignRulesBlock(project, "issue_dispatch", zh);
   const directives = formatDirectivesBlock(memory, zh);
   const checklist = formatChecklistBlock(workItem, zh);
 
@@ -984,6 +1127,8 @@ export function buildIssueDispatchPrompt(input: {
     specSection: trimmedSpec ? `\n${zh ? "## PRD 摘要" : "## PRD Summary"}\n${trimmedSpec}` : "",
     checklist: checklist.raw,
     checklistSection: checklist.section,
+    designRules: designRules.raw,
+    designRulesSection: designRules.section,
     directives: directives.raw,
     directivesSection: directives.section,
     labels: labels.join(", "),
@@ -1007,6 +1152,7 @@ export function buildRepoGovernanceBootstrapPrompt(input: {
   const { project, repoFullName, topology = "dual_trunk", memory, locale, customTemplate } = input;
   const zh = isChineseLocale(locale);
   const isDualTrunk = topology === "dual_trunk";
+  const designRules = formatDesignRulesBlock(project, "repo_governance", zh);
   const directives = formatDirectivesBlock(memory, zh);
   const topologyLabel = isDualTrunk
     ? zh
@@ -1051,6 +1197,8 @@ export function buildRepoGovernanceBootstrapPrompt(input: {
     topologyLabel,
     ciWorkflowBullets,
     rulesetBullet,
+    designRules: designRules.raw,
+    designRulesSection: designRules.section,
     directives: directives.raw,
     directivesSection: directives.section,
     responseLanguage: resolvePromptLanguageName(locale),
@@ -1157,6 +1305,7 @@ export function buildPullRequestActionPrompt(input: {
           : `Inspect PR #${cr.number} (\`${cr.headBranch}\` -> \`${cr.baseBranch}\`), review correctness, edge cases, adherence to the locked project directives, <= ${PR_LINE_BUDGET} lines discipline, and acceptance criteria, then provide concise actionable review feedback.`;
 
   const slot: CockpitPromptSlot = mode === "fix" ? "pr_fix" : "pr_audit";
+  const designRules = formatDesignRulesBlock(project, slot, zh);
   const template = resolveTemplate(slot, project, locale, customTemplate);
 
   return renderPromptTemplate(template, {
@@ -1185,12 +1334,122 @@ export function buildPullRequestActionPrompt(input: {
     checklistSection: checklist.section,
     reviewFindings: reviewFindingsRaw,
     reviewFindingsSection,
+    designRules: designRules.raw,
+    designRulesSection: designRules.section,
     directives: directives.raw,
     directivesSection: directives.section,
     mergeStrategy: mergeMethodSummary,
     diffBudget: diffBudgetSummary,
     issueCheck: issueCheckSummary,
     prInstructions,
+    responseLanguage: resolvePromptLanguageName(locale),
+  });
+}
+
+export function buildLandingRecapPrompt(input: {
+  readonly project: Project | null;
+  readonly cards: ReadonlyArray<CockpitWorkItemCard>;
+  readonly releases?: ReadonlyArray<ReleaseCard> | undefined;
+  readonly memory?: ProjectMemory | null | undefined;
+  readonly repoFullName?: string | null | undefined;
+  readonly locale?: string | null | undefined;
+  readonly customTemplate?: string | null | undefined;
+}): string {
+  const { project, cards, releases = [], memory, repoFullName, locale, customTemplate } = input;
+  const zh = isChineseLocale(locale);
+  const recap = synthesizeProjectLandingRecap({
+    project,
+    cards,
+    releases,
+    memory,
+    locale,
+  });
+
+  const shippedCards = cards.filter((card) => {
+    const stage = card.workItem.stage.trim().toLowerCase();
+    return (
+      isWorkItemDoneStage(stage) &&
+      stage !== "cancelled" &&
+      stage !== "canceled" &&
+      stage !== "archived"
+    );
+  });
+  const inFlightCards = cards.filter((card) => !isWorkItemDoneStage(card.workItem.stage));
+
+  const shippedLines = shippedCards.slice(0, 12).map((card) => {
+    const lifecycle = readWorkItemLifecycle(card.workItem);
+    const pointsPart =
+      lifecycle.storyPoints !== null
+        ? zh
+          ? `（${lifecycle.storyPoints} 点）`
+          : ` (${lifecycle.storyPoints} pts)`
+        : "";
+    const mergedPrs = card.changeRequests.filter(
+      (cr) => cr.state === "merged" || cr.mergedAt !== null,
+    );
+    const prPart =
+      mergedPrs.length > 0 ? ` [${mergedPrs.map((cr) => `#${cr.number}`).join(", ")}]` : "";
+    return `- [${card.workItem.code}] ${card.workItem.title}${pointsPart}${prPart}`;
+  });
+  const releasedVersions = releases.filter((entry) => entry.release.status === "released");
+  if (releasedVersions.length > 0) {
+    shippedLines.push(
+      zh
+        ? `- 已发布版本：${releasedVersions.map((entry) => entry.release.versionLabel).join(", ")}`
+        : `- Released versions: ${releasedVersions.map((entry) => entry.release.versionLabel).join(", ")}`,
+    );
+  }
+  const shippedSummary =
+    shippedLines.length > 0
+      ? shippedLines.join("\n")
+      : zh
+        ? "- 暂无已记录的完成工作项"
+        : "- No completed work items recorded yet";
+
+  const inFlightLines = inFlightCards.slice(0, 12).map((card) => {
+    const healthTag = card.workItem.health === "blocked" ? " [BLOCKED]" : "";
+    return `- [${card.workItem.code}] ${card.workItem.title} (${card.workItem.stage}, ${card.workItem.priority.toUpperCase()})${healthTag}`;
+  });
+  const inFlightSummary =
+    inFlightLines.length > 0
+      ? inFlightLines.join("\n")
+      : zh
+        ? "- 暂无进行中的工作项"
+        : "- No active in-flight work items";
+
+  const velocitySummary = zh
+    ? [
+        `- 周期范围：${recap.periodLabel} | 健康度：${recap.health}`,
+        `- 已落地：${recap.metrics.shippedCount} 项（${recap.deliveredPoints} 点） | 进行中：${recap.metrics.inFlightCount} 项 | 阻塞：${recap.metrics.blockedCount} 项`,
+        `- 已合并 PR：${recap.metrics.mergedPrCount} 个 | 验收标准：${recap.metrics.verifiedAcCount}/${recap.metrics.totalAcCount} | 平均速率：${recap.metrics.avgVelocity} 点/周期`,
+      ].join("\n")
+    : [
+        `- Period: ${recap.periodLabel} | Health: ${recap.health}`,
+        `- Shipped: ${recap.metrics.shippedCount} items (${recap.deliveredPoints} pts) | In flight: ${recap.metrics.inFlightCount} | Blocked: ${recap.metrics.blockedCount}`,
+        `- Merged PRs: ${recap.metrics.mergedPrCount} | Verified ACs: ${recap.metrics.verifiedAcCount}/${recap.metrics.totalAcCount} | Avg velocity: ${recap.metrics.avgVelocity} pts/cycle`,
+      ].join("\n");
+
+  const designRules = formatDesignRulesBlock(project, "landing_recap", zh);
+  const directives = formatDirectivesBlock(memory, zh);
+  const memoryNotes = formatMemoryNotesBlock(memory, zh);
+
+  const template = resolveTemplate("landing_recap", project, locale, customTemplate);
+  return renderPromptTemplate(template, {
+    project: project ? `${project.key} (${project.name})` : "",
+    projectLine: project
+      ? `${zh ? "所属项目：" : "Hub Project: "}${project.key} (${project.name})`
+      : "",
+    repo: repoFullName ?? "",
+    repoLine: repoFullName ? `${zh ? "代码仓库：" : "Repository: "}${repoFullName}` : "",
+    shippedSummary,
+    inFlightSummary,
+    velocitySummary,
+    designRules: designRules.raw,
+    designRulesSection: designRules.section,
+    directives: directives.raw,
+    directivesSection: directives.section,
+    memoryNotes: memoryNotes.raw,
+    memorySection: memoryNotes.section,
     responseLanguage: resolvePromptLanguageName(locale),
   });
 }
@@ -1354,5 +1613,66 @@ export function previewCockpitPromptSlot(input: {
         locale,
         customTemplate: templateOverride,
       });
+    case "landing_recap": {
+      const sampleShippedWorkItem: WorkItem = {
+        ...sampleWorkItem,
+        id: "wi_sample_shipped",
+        seqNo: 2,
+        code: `${projectKey}-2`,
+        stage: "done",
+        checklistItems: [
+          {
+            id: "AC-1",
+            text: zh
+              ? // oxlint-disable-next-line t3code/no-untranslated-copy -- sample agent prompt preview fixture
+                "PRD 与 UI 原型规范自动注入 AI 会话"
+              : // oxlint-disable-next-line t3code/no-untranslated-copy -- sample agent prompt preview fixture
+                "PRD and UI design rules auto-inject into AI sessions",
+            verified: true,
+          },
+        ],
+        attributes: {
+          ...sampleWorkItem.attributes,
+          prdStatus: "approved",
+          prototypeStatus: "approved",
+          storyPoints: 5,
+        },
+      };
+      const sampleCards: ReadonlyArray<CockpitWorkItemCard> = [
+        {
+          workItem: sampleShippedWorkItem,
+          latestPulse: null,
+          changeRequests: [
+            {
+              ...sampleCr,
+              id: "cr_sample_merged",
+              workItemId: sampleShippedWorkItem.id,
+              state: "merged",
+              triageBucket: "merged",
+              mergedAt: nowIso,
+            },
+          ],
+          gateApprovals: [],
+          checklistVerifiedCount: 1,
+          checklistTotalCount: 1,
+        },
+        {
+          workItem: sampleWorkItem,
+          latestPulse: null,
+          changeRequests: [sampleCr],
+          gateApprovals: [],
+          checklistVerifiedCount: 0,
+          checklistTotalCount: 1,
+        },
+      ];
+      return buildLandingRecapPrompt({
+        project: project ?? null,
+        cards: sampleCards,
+        memory,
+        repoFullName: sampleRepo,
+        locale,
+        customTemplate: templateOverride,
+      });
+    }
   }
 }

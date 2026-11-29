@@ -651,6 +651,8 @@ const make = Effect.gen(function* () {
       body: {
         ...(input.cycles !== undefined ? { cycles: input.cycles } : {}),
         ...(input.milestones !== undefined ? { milestones: input.milestones } : {}),
+        ...(input.standards !== undefined ? { standards: input.standards } : {}),
+        ...(input.projectUpdates !== undefined ? { projectUpdates: input.projectUpdates } : {}),
       },
       decode: decodeUpdateProjectPlanning,
     });

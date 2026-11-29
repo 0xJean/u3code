@@ -10,6 +10,10 @@ import {
   type NotifierDriverKind,
   type ProjectCycle,
   type ProjectMilestone,
+  type ProjectStandardCategory,
+  type ProjectStandardDoc,
+  type ProjectUpdateEntry,
+  type ProjectUpdateHealth,
   type RepoPolicy,
   type WorkflowConfig,
 } from "@u3code/hub-contracts";
@@ -52,6 +56,14 @@ const VALID_MILESTONE_TONES = new Set<MilestoneTone>([
   "warning",
   "violet",
 ]);
+const VALID_STANDARD_CATEGORIES = new Set<ProjectStandardCategory>([
+  "prd",
+  "ui_prototype",
+  "engineering",
+  "general",
+]);
+const VALID_UPDATE_HEALTH = new Set<ProjectUpdateHealth>(["on_track", "at_risk", "off_track"]);
+const UNSAFE_URL_SCHEME_PATTERN = /^(?:javascript|data|vbscript):/i;
 
 function sanitizeProjectCycles(
   rawCycles: unknown,
@@ -243,6 +255,234 @@ function sanitizeProjectMilestones(
     });
   }
   return { ok: true, milestones };
+}
+
+function sanitizeProjectStandards(
+  rawStandards: unknown,
+):
+  | { readonly ok: true; readonly standards: ProjectStandardDoc[] }
+  | { readonly ok: false; readonly error: string } {
+  if (!Array.isArray(rawStandards)) {
+    return { ok: false, error: "standards must be an array." };
+  }
+  const seenIds = new Set<string>();
+  const standards: ProjectStandardDoc[] = [];
+  for (const item of rawStandards) {
+    if (!item || typeof item !== "object") {
+      return { ok: false, error: "Each standard document must be an object." };
+    }
+    const raw = item as Record<string, unknown>;
+    const id =
+      typeof raw.id === "string" && raw.id.trim().length > 0 ? raw.id.trim() : newId("std");
+    if (seenIds.has(id)) {
+      return { ok: false, error: `Duplicate standard id '${id}'.` };
+    }
+    seenIds.add(id);
+
+    const category = raw.category;
+    if (
+      typeof category !== "string" ||
+      !VALID_STANDARD_CATEGORIES.has(category as ProjectStandardCategory)
+    ) {
+      return {
+        ok: false,
+        error: `Standard '${id}' has invalid category '${String(category)}'.`,
+      };
+    }
+
+    const title = typeof raw.title === "string" ? raw.title.trim() : "";
+    if (!title) {
+      return { ok: false, error: "Each standard document requires a non-empty title." };
+    }
+
+    if (raw.summary !== undefined && typeof raw.summary !== "string") {
+      return { ok: false, error: `Standard '${title}' summary must be a string.` };
+    }
+    const summary = typeof raw.summary === "string" ? raw.summary.trim() : "";
+
+    if (typeof raw.contentMarkdown !== "string") {
+      return { ok: false, error: `Standard '${title}' contentMarkdown must be a string.` };
+    }
+    const contentMarkdown = raw.contentMarkdown.trim();
+
+    if (typeof raw.injectIntoAi !== "boolean") {
+      return { ok: false, error: `Standard '${title}' injectIntoAi must be a boolean.` };
+    }
+
+    let referenceUrls: string[] | undefined;
+    if (raw.referenceUrls !== undefined) {
+      if (!Array.isArray(raw.referenceUrls)) {
+        return { ok: false, error: `Standard '${title}' referenceUrls must be an array.` };
+      }
+      const seenUrls = new Set<string>();
+      const cleanedUrls: string[] = [];
+      for (const rawUrl of raw.referenceUrls) {
+        if (typeof rawUrl !== "string") {
+          return { ok: false, error: `Standard '${title}' referenceUrls must contain strings.` };
+        }
+        const trimmedUrl = rawUrl.trim();
+        if (!trimmedUrl) continue;
+        if (UNSAFE_URL_SCHEME_PATTERN.test(trimmedUrl)) {
+          return {
+            ok: false,
+            error: `Standard '${title}' contains an unsafe reference URL scheme.`,
+          };
+        }
+        if (seenUrls.has(trimmedUrl)) continue;
+        seenUrls.add(trimmedUrl);
+        cleanedUrls.push(trimmedUrl);
+      }
+      referenceUrls = cleanedUrls;
+    }
+
+    if (raw.updatedAt !== undefined && typeof raw.updatedAt !== "string") {
+      return { ok: false, error: `Standard '${title}' updatedAt must be a string.` };
+    }
+    const updatedAt = typeof raw.updatedAt === "string" ? raw.updatedAt.trim() : "";
+
+    if (raw.updatedBy !== undefined && typeof raw.updatedBy !== "string") {
+      return { ok: false, error: `Standard '${title}' updatedBy must be a string.` };
+    }
+    const updatedBy = typeof raw.updatedBy === "string" ? raw.updatedBy.trim() : "";
+
+    standards.push({
+      id,
+      category: category as ProjectStandardCategory,
+      title,
+      ...(summary.length > 0 ? { summary } : {}),
+      contentMarkdown,
+      ...(referenceUrls !== undefined ? { referenceUrls } : {}),
+      injectIntoAi: raw.injectIntoAi,
+      ...(updatedAt.length > 0 ? { updatedAt } : {}),
+      ...(updatedBy.length > 0 ? { updatedBy } : {}),
+    });
+  }
+  return { ok: true, standards };
+}
+
+function sanitizeProjectUpdates(
+  rawUpdates: unknown,
+):
+  | { readonly ok: true; readonly projectUpdates: ProjectUpdateEntry[] }
+  | { readonly ok: false; readonly error: string } {
+  if (!Array.isArray(rawUpdates)) {
+    return { ok: false, error: "projectUpdates must be an array." };
+  }
+  const seenIds = new Set<string>();
+  const projectUpdates: ProjectUpdateEntry[] = [];
+  for (const item of rawUpdates) {
+    if (!item || typeof item !== "object") {
+      return { ok: false, error: "Each project update must be an object." };
+    }
+    const raw = item as Record<string, unknown>;
+    const id =
+      typeof raw.id === "string" && raw.id.trim().length > 0 ? raw.id.trim() : newId("upd");
+    if (seenIds.has(id)) {
+      return { ok: false, error: `Duplicate project update id '${id}'.` };
+    }
+    seenIds.add(id);
+
+    const title = typeof raw.title === "string" ? raw.title.trim() : "";
+    if (!title) {
+      return { ok: false, error: "Each project update requires a non-empty title." };
+    }
+
+    const health = raw.health;
+    if (typeof health !== "string" || !VALID_UPDATE_HEALTH.has(health as ProjectUpdateHealth)) {
+      return {
+        ok: false,
+        error: `Project update '${title}' has invalid health '${String(health)}'.`,
+      };
+    }
+
+    const summaryMarkdown =
+      typeof raw.summaryMarkdown === "string" ? raw.summaryMarkdown.trim() : "";
+    if (!summaryMarkdown) {
+      return { ok: false, error: `Project update '${title}' requires non-empty summaryMarkdown.` };
+    }
+
+    let cycleId: string | null | undefined;
+    if (raw.cycleId !== undefined) {
+      if (raw.cycleId === null) {
+        cycleId = null;
+      } else if (typeof raw.cycleId === "string") {
+        const trimmed = raw.cycleId.trim();
+        cycleId = trimmed.length > 0 ? trimmed : null;
+      } else {
+        return {
+          ok: false,
+          error: `Project update '${title}' cycleId must be a string or null.`,
+        };
+      }
+    }
+
+    if (raw.periodLabel !== undefined && typeof raw.periodLabel !== "string") {
+      return { ok: false, error: `Project update '${title}' periodLabel must be a string.` };
+    }
+    const periodLabel = typeof raw.periodLabel === "string" ? raw.periodLabel.trim() : "";
+
+    let shippedCodes: string[] | undefined;
+    if (raw.shippedCodes !== undefined) {
+      if (!Array.isArray(raw.shippedCodes)) {
+        return { ok: false, error: `Project update '${title}' shippedCodes must be an array.` };
+      }
+      const seenCodes = new Set<string>();
+      const cleanedCodes: string[] = [];
+      for (const rawCode of raw.shippedCodes) {
+        if (typeof rawCode !== "string") {
+          return {
+            ok: false,
+            error: `Project update '${title}' shippedCodes must contain strings.`,
+          };
+        }
+        const trimmedCode = rawCode.trim();
+        if (!trimmedCode || seenCodes.has(trimmedCode)) continue;
+        seenCodes.add(trimmedCode);
+        cleanedCodes.push(trimmedCode);
+      }
+      shippedCodes = cleanedCodes;
+    }
+
+    let deliveredPoints: number | undefined;
+    if (raw.deliveredPoints !== undefined) {
+      if (
+        typeof raw.deliveredPoints !== "number" ||
+        !Number.isInteger(raw.deliveredPoints) ||
+        raw.deliveredPoints < 0
+      ) {
+        return {
+          ok: false,
+          error: `Project update '${title}' deliveredPoints must be a non-negative integer.`,
+        };
+      }
+      deliveredPoints = raw.deliveredPoints;
+    }
+
+    if (raw.createdBy !== undefined && typeof raw.createdBy !== "string") {
+      return { ok: false, error: `Project update '${title}' createdBy must be a string.` };
+    }
+    const createdBy = typeof raw.createdBy === "string" ? raw.createdBy.trim() : "";
+
+    if (raw.createdAt !== undefined && typeof raw.createdAt !== "string") {
+      return { ok: false, error: `Project update '${title}' createdAt must be a string.` };
+    }
+    const trimmedCreatedAt = typeof raw.createdAt === "string" ? raw.createdAt.trim() : "";
+    const createdAt = trimmedCreatedAt.length > 0 ? trimmedCreatedAt : new Date().toISOString();
+
+    projectUpdates.push({
+      id,
+      title,
+      health: health as ProjectUpdateHealth,
+      summaryMarkdown,
+      ...(cycleId !== undefined ? { cycleId } : {}),
+      ...(periodLabel.length > 0 ? { periodLabel } : {}),
+      ...(shippedCodes !== undefined ? { shippedCodes } : {}),
+      ...(deliveredPoints !== undefined ? { deliveredPoints } : {}),
+      ...(createdBy.length > 0 ? { createdBy } : {}),
+      createdAt,
+    });
+  }
+  return { ok: true, projectUpdates };
 }
 
 function isPgUniqueViolation(error: unknown): boolean {
@@ -569,6 +809,8 @@ export function createWorkspaceRoutes(deps: {
     const body = (await c.req.json()) as {
       readonly cycles?: unknown;
       readonly milestones?: unknown;
+      readonly standards?: unknown;
+      readonly projectUpdates?: unknown;
     };
 
     let nextCycles: ProjectCycle[] | undefined;
@@ -589,10 +831,30 @@ export function createWorkspaceRoutes(deps: {
       nextMilestones = sanitized.milestones;
     }
 
+    let nextStandards: ProjectStandardDoc[] | undefined;
+    if (body.standards !== undefined) {
+      const sanitized = sanitizeProjectStandards(body.standards);
+      if (!sanitized.ok) {
+        return c.json({ error: sanitized.error }, 400);
+      }
+      nextStandards = sanitized.standards;
+    }
+
+    let nextProjectUpdates: ProjectUpdateEntry[] | undefined;
+    if (body.projectUpdates !== undefined) {
+      const sanitized = sanitizeProjectUpdates(body.projectUpdates);
+      if (!sanitized.ok) {
+        return c.json({ error: sanitized.error }, 400);
+      }
+      nextProjectUpdates = sanitized.projectUpdates;
+    }
+
     const nextWorkflowConfig: WorkflowConfig = {
       ...project.workflowConfig,
       ...(nextCycles !== undefined ? { cycles: nextCycles } : {}),
       ...(nextMilestones !== undefined ? { milestones: nextMilestones } : {}),
+      ...(nextStandards !== undefined ? { standards: nextStandards } : {}),
+      ...(nextProjectUpdates !== undefined ? { projectUpdates: nextProjectUpdates } : {}),
     };
 
     const updated = await deps.db
