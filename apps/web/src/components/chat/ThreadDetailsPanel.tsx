@@ -26,6 +26,7 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { ThreadDetailsTeamSection } from "./ThreadDetailsTeamSection";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -56,6 +57,7 @@ interface ThreadDetailsPanelProps extends Pick<
   forceNewWorktree?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId;
+  threadTitle?: string | undefined;
   projectId: ProjectId;
   worktreePath: string | null;
   isServerThread: boolean;
@@ -303,6 +305,17 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                     ) : null}
                   </div>
                 </ThreadDetailsSection>
+              ) : null}
+
+              {props.isServerThread && !props.draftId && visible.teamTask ? (
+                <ThreadDetailsTeamSection
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                  threadTitle={props.threadTitle ?? ""}
+                  composerDraftTarget={props.composerDraftTarget}
+                  onComposerFocusRequest={props.onComposerFocusRequest}
+                  compact={density !== "full"}
+                />
               ) : null}
 
               {density === "full" && !props.draftId && visible.servers ? (

@@ -8,6 +8,7 @@ import {
 
 const usage = THREAD_DETAILS_ITEMS.find((item) => item.id === "usage")!;
 const servers = THREAD_DETAILS_ITEMS.find((item) => item.id === "servers")!;
+const teamTask = THREAD_DETAILS_ITEMS.find((item) => item.id === "teamTask")!;
 
 describe("thread details items", () => {
   it.each([
@@ -23,6 +24,7 @@ describe("thread details items", () => {
     expect(visibility.usage).toBe(row.usage);
     expect(visibility.context).toBe(row.context);
     expect(visibility.servers).toBe(true);
+    expect(visibility.teamTask).toBe(true);
   });
 
   it("stores only choices that differ from the default", () => {
@@ -32,5 +34,20 @@ describe("thread details items", () => {
 
     const hidden = { threadDetailsItems: { servers: false }, threadDetailsUsageEnabled: false };
     expect(setThreadDetailsItem(hidden, servers, true)).toEqual({});
+
+    expect(
+      setThreadDetailsItem(
+        { threadDetailsItems: {}, threadDetailsUsageEnabled: false },
+        teamTask,
+        false,
+      ),
+    ).toEqual({ teamTask: false });
+    expect(
+      setThreadDetailsItem(
+        { threadDetailsItems: { teamTask: false }, threadDetailsUsageEnabled: false },
+        teamTask,
+        true,
+      ),
+    ).toEqual({});
   });
 });

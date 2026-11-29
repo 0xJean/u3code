@@ -14,6 +14,13 @@ export const THREAD_DETAILS_ITEMS = [
     defaultVisible: true,
   },
   {
+    id: "teamTask",
+    label: msg("Team collaboration", {
+      $context: "thread details item: linked Team Hub task, checklists, rules, and gates",
+    }),
+    defaultVisible: true,
+  },
+  {
     id: "servers",
     label: msg("Servers", { $context: "thread details item: running dev servers" }),
     defaultVisible: true,
