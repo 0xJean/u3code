@@ -1,6 +1,12 @@
 import type { EnvironmentId, TeamBoardMessage, ThreadId, WorkItemDetail } from "@t3tools/contracts";
 import {
+  buildLifecycleAttributesPatch,
+  isPrototypeSkipped,
+  isWorkItemCancelledStage,
+  isWorkItemClosedStage,
   readWorkItemLifecycle,
+  resolveNextWorkflowStage,
+  resolveReopenStageId,
   selectInjectedStandards,
   type ChecklistItem,
   type ProjectStandardDoc,
@@ -9,8 +15,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
   ArrowRightIcon,
+  BanIcon,
   BookOpenIcon,
   CalendarClockIcon,
+  CheckCircle2Icon,
   CheckIcon,
   CheckSquareIcon,
   ChevronDownIcon,
@@ -18,6 +26,7 @@ import {
   Link2Icon,
   MessageSquareIcon,
   PlusIcon,
+  RotateCcwIcon,
   SendIcon,
   ShieldCheckIcon,
   UnlinkIcon,
@@ -258,16 +267,34 @@ export function ThreadDetailsTeamSection({
   const activePrs = activeDetail?.changeRequests ?? linkedCard?.changeRequests ?? [];
   const lifecycle = activeWorkItem ? readWorkItemLifecycle(activeWorkItem) : null;
 
-  const currentStageIndex = activeWorkItem
-    ? stages.findIndex((stage) => stage.id === activeWorkItem.stage)
-    : -1;
+  const stageOptions = stages.some((s) => s.id === "cancelled" || s.category === "cancelled")
+    ? stages
+    : [
+        ...stages,
+        { id: "cancelled", label: gt("Cancelled / Closed"), category: "cancelled" as const },
+      ];
   const currentStageLabel = activeWorkItem
-    ? (stages[currentStageIndex]?.label ?? activeWorkItem.stage)
+    ? (stageOptions.find((stage) => stage.id === activeWorkItem.stage)?.label ??
+      activeWorkItem.stage)
     : "";
+  const skipPrototype =
+    activeWorkItem && lifecycle
+      ? isPrototypeSkipped(lifecycle, activeWorkItem.previewUrls.length)
+      : false;
+  const isCancelledStage = activeWorkItem
+    ? isWorkItemCancelledStage(activeWorkItem.stage, stageOptions)
+    : false;
+  const isClosedStage = activeWorkItem
+    ? isWorkItemClosedStage(activeWorkItem.stage, stageOptions)
+    : false;
+  const doneStage = stageOptions.find((s) => s.category === "done" || s.id === "done") ?? null;
   const nextStage =
-    currentStageIndex >= 0
-      ? (stages.slice(currentStageIndex + 1).find((stage) => stage.category !== "cancelled") ??
-        null)
+    activeWorkItem && !isClosedStage
+      ? resolveNextWorkflowStage({
+          currentStageId: activeWorkItem.stage,
+          stages: stageOptions,
+          skipPrototype,
+        })
       : null;
 
   const linkedCycle = lifecycle?.cycleId
@@ -365,7 +392,11 @@ export function ThreadDetailsTeamSection({
     }
   };
 
-  const handleChangeStage = async (nextStageId: string | null) => {
+  const handleChangeStage = async (
+    nextStageId: string | null,
+    extraAttributes?: Record<string, unknown>,
+    customToast?: string,
+  ) => {
     if (!activeWorkItem || !nextStageId || nextStageId === activeWorkItem.stage || savingStage) {
       return;
     }
@@ -375,17 +406,19 @@ export function ThreadDetailsTeamSection({
       input: {
         workItemId: activeWorkItem.id,
         stage: nextStageId,
+        ...(extraAttributes ? { attributes: extraAttributes } : {}),
       },
     });
     setSavingStage(false);
     if (res._tag === "Success") {
       const updated = res.value.workItem;
-      const stageLabel = stages.find((s) => s.id === updated.stage)?.label ?? updated.stage;
+      const stageLabel = stageOptions.find((s) => s.id === updated.stage)?.label ?? updated.stage;
       setDetail((prev) =>
         prev && prev.workItem.id === updated.id ? { ...prev, workItem: updated } : prev,
       );
       toastManager.add({
-        title: gt("Moved {code} to {stage}", { code: updated.code, stage: stageLabel }),
+        title:
+          customToast ?? gt("Moved {code} to {stage}", { code: updated.code, stage: stageLabel }),
         type: "success",
       });
       await refreshOverviewSnapshot();
@@ -395,6 +428,34 @@ export function ThreadDetailsTeamSection({
         type: "error",
       });
     }
+  };
+
+  const handleCloseOrReopen = async (mode: "done" | "cancelled" | "reopen") => {
+    if (!activeWorkItem || savingStage) return;
+    if (mode === "reopen") {
+      const target = resolveReopenStageId({
+        reopenStage: lifecycle?.reopenStage,
+        stages: stageOptions,
+      });
+      await handleChangeStage(
+        target,
+        buildLifecycleAttributesPatch({ closedAt: null, closedReason: null, reopenStage: null }),
+        gt("Reopened {code}", { code: activeWorkItem.code }),
+      );
+      return;
+    }
+    const target = mode === "done" ? (doneStage?.id ?? "done") : "cancelled";
+    await handleChangeStage(
+      target,
+      buildLifecycleAttributesPatch({
+        reopenStage: isClosedStage ? (lifecycle?.reopenStage ?? null) : activeWorkItem.stage,
+        closedAt: new Date().toISOString(),
+        ...(mode === "done" ? { closedReason: null } : {}),
+      }),
+      mode === "done"
+        ? gt("Completed {code}", { code: activeWorkItem.code })
+        : gt("Closed {code}", { code: activeWorkItem.code }),
+    );
   };
 
   const handleToggleChecklistItem = async (itemId: string, nextVerified: boolean) => {
@@ -690,6 +751,15 @@ export function ThreadDetailsTeamSection({
                   {activeWorkItem.code}
                 </button>
                 <CockpitHealthDot health={activeWorkItem.health} />
+                {isCancelledStage ? (
+                  <Badge size="sm" variant="secondary">
+                    <T>Closed</T>
+                  </Badge>
+                ) : lifecycle?.deliveryTrack === "backend_service" ? (
+                  <Badge size="sm" variant="info">
+                    <T>Backend</T>
+                  </Badge>
+                ) : null}
                 {lifecycle?.storyPoints ? (
                   <Badge size="sm" variant="secondary">
                     <T>
@@ -698,6 +768,53 @@ export function ThreadDetailsTeamSection({
                   </Badge>
                 ) : null}
                 <div className="min-w-0 flex-1" />
+                {isClosedStage ? (
+                  <SharedTooltipTrigger
+                    label={gt("Reopen work item")}
+                    render={
+                      <Button
+                        size="icon-micro"
+                        variant="ghost-muted"
+                        disabled={savingStage}
+                        aria-label={gt("Reopen work item")}
+                        onClick={() => void handleCloseOrReopen("reopen")}
+                      />
+                    }
+                  >
+                    <RotateCcwIcon aria-hidden />
+                  </SharedTooltipTrigger>
+                ) : (
+                  <>
+                    <SharedTooltipTrigger
+                      label={gt("Mark complete")}
+                      render={
+                        <Button
+                          size="icon-micro"
+                          variant="ghost-muted"
+                          disabled={savingStage}
+                          aria-label={gt("Mark complete")}
+                          onClick={() => void handleCloseOrReopen("done")}
+                        />
+                      }
+                    >
+                      <CheckCircle2Icon aria-hidden />
+                    </SharedTooltipTrigger>
+                    <SharedTooltipTrigger
+                      label={gt("Close / cancel work item")}
+                      render={
+                        <Button
+                          size="icon-micro"
+                          variant="ghost-destructive"
+                          disabled={savingStage}
+                          aria-label={gt("Close / cancel work item")}
+                          onClick={() => void handleCloseOrReopen("cancelled")}
+                        />
+                      }
+                    >
+                      <BanIcon aria-hidden />
+                    </SharedTooltipTrigger>
+                  </>
+                )}
                 {hasExplicitLink ? (
                   <SharedTooltipTrigger
                     label={gt("Unlink from this thread")}
@@ -735,7 +852,7 @@ export function ThreadDetailsTeamSection({
                         <SelectValue>{currentStageLabel}</SelectValue>
                       </SelectTrigger>
                       <SelectPopup>
-                        {stages.map((stage) => (
+                        {stageOptions.map((stage) => (
                           <SelectItem key={stage.id} value={stage.id}>
                             {stage.label}
                           </SelectItem>

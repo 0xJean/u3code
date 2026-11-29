@@ -1142,7 +1142,7 @@ describe("u3code-hub integration (PGlite)", () => {
         };
       };
     };
-    expect(updatedProject.workflowConfig.stages).toHaveLength(8);
+    expect(updatedProject.workflowConfig.stages).toHaveLength(9);
     expect(updatedProject.workflowConfig.gates.map((g) => g.key)).toContain("prod_go");
     expect(updatedProject.workflowConfig.promptTemplates).toEqual({
       prd: "Keep this PRD template",
@@ -1408,7 +1408,7 @@ describe("u3code-hub integration (PGlite)", () => {
         };
       };
     };
-    expect(afterStandards.workflowConfig.stages).toHaveLength(8);
+    expect(afterStandards.workflowConfig.stages).toHaveLength(9);
     expect(afterStandards.workflowConfig.gates.length).toBeGreaterThan(0);
     expect(afterStandards.workflowConfig.promptTemplates).toEqual({
       landing_recap: "Custom recap template",

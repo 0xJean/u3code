@@ -1,5 +1,6 @@
 import {
   COCKPIT_PROMPT_SLOTS,
+  isPrototypeSkipped,
   isWorkItemDoneStage,
   readWorkItemLifecycle,
   recommendPrMergeStrategy,
@@ -960,12 +961,12 @@ export function buildPrdGenerationPrompt(input: {
       : "";
 
   const template = resolveTemplate("prd", project, locale, customTemplate);
-  return renderPromptTemplate(template, {
+  const rendered = renderPromptTemplate(template, {
     code: workItem.code,
     title: workItem.title,
     workItemId: workItem.id,
     designTier: lifecycle.designTier,
-    metadata: `Metadata: type=${workItem.itemType}, priority=${workItem.priority.toUpperCase()}, stage=${workItem.stage}, currentDesignTier=${lifecycle.designTier}, workItemId=${workItem.id}`,
+    metadata: `Metadata: type=${workItem.itemType}, priority=${workItem.priority.toUpperCase()}, stage=${workItem.stage}, deliveryTrack=${lifecycle.deliveryTrack}, currentDesignTier=${lifecycle.designTier}, workItemId=${workItem.id}`,
     project: project ? `${project.key} (${project.name})` : "",
     projectLine: project
       ? `${zh ? "所属项目：" : "Hub Project: "}${project.key} (${project.name})`
@@ -987,6 +988,17 @@ export function buildPrdGenerationPrompt(input: {
     memorySection: memoryNotes.section,
     responseLanguage: resolvePromptLanguageName(locale),
   });
+  if (!isPrototypeSkipped(lifecycle, workItem.previewUrls.length)) {
+    return rendered;
+  }
+  const backendNote = zh
+    ? '\n\n## 纯后台 / 非 UI 交付说明\n- 本工作项无需 UI 交互原型，请将文档重心放在：系统边界与架构设计、接口/数据契约变更、异常与兼容性处理、性能与可观测性、验证与回滚方案。\n- 回写 Team Hub 时保持 `attributes: { deliveryTrack: "' +
+      lifecycle.deliveryTrack +
+      '", prototypeStatus: "not_applicable" }`，以便直接衔接提单与分支开发。'
+    : '\n\n## Backend / Non-UI Delivery Note\n- No UI prototype is needed for this work item. Focus the specification on system boundaries, API/data contracts, error handling & backwards compatibility, performance/observability, and verification/rollback plan.\n- Preserve `attributes: { deliveryTrack: "' +
+      lifecycle.deliveryTrack +
+      '", prototypeStatus: "not_applicable" }` when syncing back to Team Hub so the workflow flows straight to issue dispatch and dev branch implementation.';
+  return `${rendered}${backendNote}`;
 }
 
 export function buildPrototypeGenerationPrompt(input: {

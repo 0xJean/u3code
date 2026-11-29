@@ -1639,17 +1639,19 @@ export function CockpitGanttView({
                                       : "bg-muted-foreground/25",
                                 )}
                               />
-                              <span
-                                aria-hidden
-                                className={cn(
-                                  "size-1.5 rounded-full",
-                                  lifecycle.prototypeStatus === "approved"
-                                    ? "bg-success"
-                                    : lifecycle.prototypeStatus === "draft"
-                                      ? "bg-info"
-                                      : "bg-muted-foreground/25",
-                                )}
-                              />
+                              {lifecycle.prototypeStatus !== "not_applicable" ? (
+                                <span
+                                  aria-hidden
+                                  className={cn(
+                                    "size-1.5 rounded-full",
+                                    lifecycle.prototypeStatus === "approved"
+                                      ? "bg-success"
+                                      : lifecycle.prototypeStatus === "draft"
+                                        ? "bg-info"
+                                        : "bg-muted-foreground/25",
+                                  )}
+                                />
+                              ) : null}
                               <span
                                 aria-hidden
                                 className={cn(

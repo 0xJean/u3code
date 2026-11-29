@@ -8,6 +8,7 @@ import {
   CockpitPromptSlot,
   CycleStatus,
   DEFAULT_REPO_POLICY,
+  DeliveryTrack,
   DesignTier,
   HubWsEvent,
   MilestoneStatus,
@@ -36,13 +37,19 @@ import {
   computeTeamVelocity,
   createStarterProjectStandards,
   createWorkflowConfigFromPreset,
+  defaultDeliveryTrackForItemType,
   deriveWorkItemPipelinePhase,
   extractBoardMentions,
   isGateCurrentlyApproved,
+  isPrototypeSkipped,
+  isWorkItemCancelledStage,
+  isWorkItemClosedStage,
   isWorkItemDoneStage,
   readWorkItemLifecycle,
   recommendPrMergeStrategy,
   resolveLatestGateApprovals,
+  resolveNextWorkflowStage,
+  resolveReopenStageId,
   resolveWorkItemSchedule,
   selectInjectedStandards,
   standardGitHubLabels,
@@ -71,9 +78,16 @@ describe("hub-contracts schemas and presets", () => {
     const lean = decodeWorkflow(WORKFLOW_PRESETS.lean);
     const full = decodeWorkflow(WORKFLOW_PRESETS["full-delivery"]);
 
-    expect(lean.stages.map((s) => s.id)).toEqual(["backlog", "in_progress", "review", "done"]);
+    expect(lean.stages.map((s) => s.id)).toEqual([
+      "backlog",
+      "in_progress",
+      "review",
+      "done",
+      "cancelled",
+    ]);
     expect(lean.gates).toHaveLength(0);
-    expect(full.stages.length).toBe(8);
+    expect(full.stages.length).toBe(9);
+    expect(full.stages.map((s) => s.id)).toContain("cancelled");
     expect(full.gates.map((g) => g.key)).toContain("prod_go");
   });
 
@@ -263,6 +277,7 @@ describe("hub-contracts schemas and presets", () => {
     expect(decodeWorkItemLifecycleMeta(baseDefaults)).toEqual({
       plannedStartAt: null,
       dueAt: null,
+      deliveryTrack: "product_ui",
       prdStatus: "none",
       prototypeStatus: "none",
       prototypeUrl: null,
@@ -278,6 +293,9 @@ describe("hub-contracts schemas and presets", () => {
       milestoneId: null,
       roadmapHorizon: null,
       storyPoints: null,
+      closedReason: null,
+      closedAt: null,
+      reopenStage: null,
     });
 
     const inferredFromArtifacts = readWorkItemLifecycle({
@@ -2195,5 +2213,109 @@ describe("hub-contracts schemas and presets", () => {
     });
     expect(healthy.healthScore).toBe(81);
     expect(healthy.healthGrade).toBe("healthy");
+  });
+
+  it("supports backend/quick delivery tracks, skipping prototype stage, and close/reopen lifecycle helpers", () => {
+    const decodeTrack = Schema.decodeUnknownSync(DeliveryTrack);
+    expect(decodeTrack("backend_service")).toBe("backend_service");
+    expect(defaultDeliveryTrackForItemType("feature")).toBe("product_ui");
+    expect(defaultDeliveryTrackForItemType("refactor")).toBe("backend_service");
+    expect(defaultDeliveryTrackForItemType("bug")).toBe("quick_task");
+
+    const backendDefaults = readWorkItemLifecycle({
+      itemType: "refactor",
+      priority: "p2",
+      code: "API-1",
+      title: "Migrate SQL connection pool",
+      specMarkdown: "",
+      previewUrls: [],
+      attributes: {},
+    });
+    expect(backendDefaults.deliveryTrack).toBe("backend_service");
+    expect(backendDefaults.prototypeStatus).toBe("not_applicable");
+    expect(isPrototypeSkipped(backendDefaults)).toBe(true);
+
+    // Explicit backend override on a feature work item
+    const backendFeature = readWorkItemLifecycle({
+      itemType: "feature",
+      priority: "p1",
+      code: "API-2",
+      title: "Add gRPC streaming endpoint",
+      specMarkdown: "## Technical Design\nDetailed streaming contract and retry behavior.",
+      previewUrls: [],
+      attributes: buildLifecycleAttributesPatch({
+        deliveryTrack: "backend_service",
+        prototypeStatus: "not_applicable",
+        closedReason: "Superseded by v2",
+        closedAt: "2026-11-29T08:00:00.000Z",
+        reopenStage: "dev",
+      }),
+    });
+    expect(backendFeature.deliveryTrack).toBe("backend_service");
+    expect(backendFeature.prototypeStatus).toBe("not_applicable");
+    expect(backendFeature.closedReason).toBe("Superseded by v2");
+    expect(backendFeature.reopenStage).toBe("dev");
+
+    // deriveWorkItemPipelinePhase does not classify not_applicable prototype as prototype phase
+    const phase = deriveWorkItemPipelinePhase({
+      workItem: {
+        id: "wi_api2",
+        projectId: "p_1",
+        seqNo: 2,
+        code: "API-2",
+        title: "Add gRPC streaming endpoint",
+        itemType: "feature",
+        priority: "p1",
+        stage: "prd",
+        health: "on_track",
+        assigneeType: "unassigned",
+        assigneeUserId: null,
+        assigneeRunnerId: null,
+        specMarkdown: "## Technical Design\nDetailed streaming contract and retry behavior.",
+        specUrl: null,
+        previewUrls: [],
+        checklistItems: [],
+        attributes: { deliveryTrack: "backend_service", prototypeStatus: "not_applicable" },
+        createdBy: "u_1",
+        createdAt: "2026-11-29T00:00:00.000Z",
+        updatedAt: "2026-11-29T00:00:00.000Z",
+      },
+      changeRequests: [],
+    });
+    expect(phase).toBe("prd");
+
+    // resolveNextWorkflowStage skips prototype for backend items and never advances into cancelled
+    const fullStages = WORKFLOW_PRESETS["full-delivery"].stages;
+    expect(
+      resolveNextWorkflowStage({
+        currentStageId: "prd",
+        stages: fullStages,
+        skipPrototype: true,
+      })?.id,
+    ).toBe("dev");
+    expect(
+      resolveNextWorkflowStage({
+        currentStageId: "prd",
+        stages: fullStages,
+        skipPrototype: false,
+      })?.id,
+    ).toBe("proto");
+    expect(
+      resolveNextWorkflowStage({
+        currentStageId: "done",
+        stages: fullStages,
+        skipPrototype: true,
+      }),
+    ).toBeNull();
+
+    // Close/cancel/reopen helpers
+    expect(isWorkItemCancelledStage("cancelled", fullStages)).toBe(true);
+    expect(isWorkItemCancelledStage("done", fullStages)).toBe(false);
+    expect(isWorkItemClosedStage("done", fullStages)).toBe(true);
+    expect(isWorkItemClosedStage("cancelled", fullStages)).toBe(true);
+    expect(isWorkItemClosedStage("dev", fullStages)).toBe(false);
+    expect(resolveReopenStageId({ reopenStage: "dev", stages: fullStages })).toBe("dev");
+    expect(resolveReopenStageId({ reopenStage: "cancelled", stages: fullStages })).toBe("scoping");
+    expect(resolveReopenStageId({ reopenStage: null, stages: fullStages })).toBe("scoping");
   });
 });

@@ -13,8 +13,13 @@ import {
   STORY_POINT_SCALE,
   buildLifecycleAttributesPatch,
   computeCockpitInsights,
+  defaultDeliveryTrackForItemType,
+  isPrototypeSkipped,
+  isWorkItemCancelledStage,
+  isWorkItemClosedStage,
   readWorkItemLifecycle,
   resolveLatestGateApprovals,
+  resolveNextWorkflowStage,
   resolveWorkItemSchedule,
   selectInjectedStandards,
   standardGitHubLabels,
@@ -23,6 +28,7 @@ import {
   type ChangeRequestAudit,
   type CockpitWorkItemCard,
   type DeliveryHealthGrade,
+  type DeliveryTrack,
   type DesignTier,
   type ProjectCycle,
   type ProjectDirective,
@@ -174,7 +180,7 @@ import {
 export type { CockpitSection };
 type DeliverySubTab = "cycles" | "roadmap" | "kanban" | "gantt" | "triage" | "releases";
 type BoardViewMode = "board" | "list";
-type BoardFilter = "all" | "blocked" | "has_pr";
+type BoardFilter = "all" | "blocked" | "has_pr" | "closed";
 type BoardPriorityFilter = "all" | WorkItemPriority;
 type TriageFilter = "all" | "blocked" | "human" | "unlinked";
 
@@ -452,7 +458,18 @@ function insightsBadgeEmphasis(
   }
 }
 
-function matchesBoardFilter(card: CockpitWorkItemCard, filter: BoardFilter): boolean {
+function matchesBoardFilter(
+  card: CockpitWorkItemCard,
+  filter: BoardFilter,
+  stages: ReadonlyArray<{ readonly id: string; readonly category?: string }>,
+): boolean {
+  const isCancelled = isWorkItemCancelledStage(card.workItem.stage, stages);
+  if (filter === "closed") {
+    return isWorkItemClosedStage(card.workItem.stage, stages);
+  }
+  if (isCancelled) {
+    return false;
+  }
   if (filter === "blocked") {
     return card.workItem.health === "blocked" || card.workItem.health === "at_risk";
   }
@@ -466,6 +483,7 @@ function matchesDeliveryFilters(
   card: CockpitWorkItemCard,
   params: {
     readonly statusFilter: BoardFilter;
+    readonly stages: ReadonlyArray<{ readonly id: string; readonly category?: string }>;
     readonly search: string;
     readonly assigneeFilter: string;
     readonly priorityFilter: BoardPriorityFilter;
@@ -474,7 +492,7 @@ function matchesDeliveryFilters(
     readonly currentUserId: string | null;
   },
 ): boolean {
-  if (!matchesBoardFilter(card, params.statusFilter)) {
+  if (!matchesBoardFilter(card, params.statusFilter, params.stages)) {
     return false;
   }
 
@@ -593,6 +611,7 @@ export function CockpitPage() {
   const [newTitle, setNewTitle] = useState("");
   const [newType, setNewType] = useState<WorkItemType>("feature");
   const [newPriority, setNewPriority] = useState<WorkItemPriority>("p1");
+  const [newDeliveryTrack, setNewDeliveryTrack] = useState<DeliveryTrack>("product_ui");
   const [newDesignTier, setNewDesignTier] = useState<DesignTier>("medium");
   const [newAssignee, setNewAssignee] = useState<string>("unassigned");
   const [newPlannedStartAt, setNewPlannedStartAt] = useState<string>(() => todayLocalIsoDate());
@@ -1194,6 +1213,8 @@ export function CockpitPage() {
         attributes: buildLifecycleAttributesPatch({
           plannedStartAt: newPlannedStartAt.trim() || null,
           dueAt: newDueAt.trim() || null,
+          deliveryTrack: newDeliveryTrack,
+          prototypeStatus: newDeliveryTrack === "product_ui" ? "none" : "not_applicable",
           designTier: newDesignTier,
           githubLabels: standardGitHubLabels(newType, newPriority),
           cycleId: newCycleId.trim() || null,
@@ -1211,6 +1232,7 @@ export function CockpitPage() {
       setNewItemInitialStage(null);
       setNewTitle("");
       setNewSpec("");
+      setNewDeliveryTrack("product_ui");
       setNewDesignTier("medium");
       setNewAssignee("unassigned");
       setNewPlannedStartAt(today);
@@ -1429,6 +1451,7 @@ export function CockpitPage() {
   const filteredCards = allCards.filter((card) =>
     matchesDeliveryFilters(card, {
       statusFilter: boardFilter,
+      stages,
       search: boardSearch,
       assigneeFilter: boardAssigneeFilter,
       priorityFilter: boardPriorityFilter,
@@ -1437,8 +1460,36 @@ export function CockpitPage() {
       currentUserId,
     }),
   );
-  const blockedCardCount = allCards.filter((card) => matchesBoardFilter(card, "blocked")).length;
-  const hasPrCardCount = allCards.filter((card) => matchesBoardFilter(card, "has_pr")).length;
+  const openBoardCardCount = allCards.filter((card) =>
+    matchesBoardFilter(card, "all", stages),
+  ).length;
+  const blockedCardCount = allCards.filter((card) =>
+    matchesBoardFilter(card, "blocked", stages),
+  ).length;
+  const hasPrCardCount = allCards.filter((card) =>
+    matchesBoardFilter(card, "has_pr", stages),
+  ).length;
+  const closedCardCount = allCards.filter((card) =>
+    matchesBoardFilter(card, "closed", stages),
+  ).length;
+  const boardStagesWithClosed = stages.some(
+    (stage) => stage.category === "cancelled" || stage.id === "cancelled",
+  )
+    ? stages
+    : [
+        ...stages,
+        {
+          id: "cancelled",
+          label: gt("Closed / Cancelled"),
+          category: "cancelled" as const,
+        },
+      ];
+  const visibleBoardStages =
+    boardFilter === "closed"
+      ? boardStagesWithClosed.filter((stage) =>
+          isWorkItemClosedStage(stage.id, boardStagesWithClosed),
+        )
+      : stages.filter((stage) => !isWorkItemCancelledStage(stage.id, stages));
   const myCardCount = currentUserId
     ? allCards.filter(
         (card) =>
@@ -2504,7 +2555,12 @@ export function CockpitPage() {
                         variant="segmented"
                         onValueChange={(next) => {
                           const value = next[0];
-                          if (value === "all" || value === "blocked" || value === "has_pr") {
+                          if (
+                            value === "all" ||
+                            value === "blocked" ||
+                            value === "has_pr" ||
+                            value === "closed"
+                          ) {
                             setBoardFilter(value);
                           }
                         }}
@@ -2512,7 +2568,7 @@ export function CockpitPage() {
                         <Toggle value="all">
                           <T>All</T>
                           <span className="font-mono text-2xs tabular-nums opacity-70">
-                            {allCards.length}
+                            {openBoardCardCount}
                           </span>
                         </Toggle>
                         <Toggle value="blocked">
@@ -2528,6 +2584,14 @@ export function CockpitPage() {
                           {hasPrCardCount > 0 ? (
                             <span className="font-mono text-2xs tabular-nums opacity-70">
                               {hasPrCardCount}
+                            </span>
+                          ) : null}
+                        </Toggle>
+                        <Toggle value="closed">
+                          <T>Closed</T>
+                          {closedCardCount > 0 ? (
+                            <span className="font-mono text-2xs tabular-nums opacity-70">
+                              {closedCardCount}
                             </span>
                           ) : null}
                         </Toggle>
@@ -2869,7 +2933,7 @@ export function CockpitPage() {
                           </CockpitSurface>
                         ) : boardView === "board" ? (
                           <div className="flex items-start gap-4 overflow-x-auto pb-4">
-                            {stages.map((stage) => {
+                            {visibleBoardStages.map((stage) => {
                               const stageCards = filteredCards.filter(
                                 (card) => card.workItem.stage === stage.id,
                               );
@@ -2953,7 +3017,7 @@ export function CockpitPage() {
                           </div>
                         ) : (
                           <div className="space-y-6 pb-4">
-                            {stages.map((stage) => {
+                            {visibleBoardStages.map((stage) => {
                               const stageCards = filteredCards.filter(
                                 (card) => card.workItem.stage === stage.id,
                               );
@@ -3339,6 +3403,7 @@ export function CockpitPage() {
                           value === "security"
                         ) {
                           setNewType(value);
+                          setNewDeliveryTrack(defaultDeliveryTrackForItemType(value));
                         }
                       }}
                     >
@@ -3464,6 +3529,60 @@ export function CockpitPage() {
                         <SelectItem value="cross_repo">{gt("Cross-repo")}</SelectItem>
                       </SelectPopup>
                     </Select>
+                  </div>
+                </div>
+
+                <div>
+                  <CockpitFieldLabel>
+                    <T>Delivery Track</T>
+                  </CockpitFieldLabel>
+                  <div
+                    aria-label={gt("Delivery Track")}
+                    className="grid grid-cols-3 gap-1.5"
+                    role="group"
+                  >
+                    {(
+                      [
+                        {
+                          id: "product_ui" as const,
+                          label: gt("UI & Prototype"),
+                          hint: gt("PRD → Prototype → Dev"),
+                        },
+                        {
+                          id: "backend_service" as const,
+                          label: gt("Backend / API"),
+                          hint: gt("Tech Spec → Dev (skip prototype)"),
+                        },
+                        {
+                          id: "quick_task" as const,
+                          label: gt("Quick Task"),
+                          hint: gt("Straight to Dev & PR"),
+                        },
+                      ] as const
+                    ).map((option) => {
+                      const active = newDeliveryTrack === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          aria-pressed={active}
+                          className={cn(
+                            "flex cursor-pointer flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            active
+                              ? "border-primary/45 bg-primary/12 text-foreground shadow-2xs"
+                              : "border-border/55 bg-background/55 text-muted-foreground hover:border-border hover:bg-accent/40 hover:text-foreground",
+                          )}
+                          type="button"
+                          onClick={() => setNewDeliveryTrack(option.id)}
+                        >
+                          <span className={cn("text-xs font-medium", active && "text-primary")}>
+                            {option.label}
+                          </span>
+                          <span className="mt-0.5 text-2xs text-muted-foreground">
+                            {option.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -3947,8 +4066,12 @@ function WorkItemCardView({
   const milestone = lifecycle.milestoneId
     ? (milestones.find((entry) => entry.id === lifecycle.milestoneId) ?? null)
     : null;
-  const hasPrd = lifecycle.prdStatus !== "none";
-  const hasProto = lifecycle.prototypeStatus !== "none" || lifecycle.prototypeUrl !== null;
+  const hasPrd = lifecycle.prdStatus === "draft" || lifecycle.prdStatus === "approved";
+  const hasProto =
+    lifecycle.prototypeStatus === "draft" ||
+    lifecycle.prototypeStatus === "approved" ||
+    lifecycle.prototypeUrl !== null;
+  const skipPrototype = isPrototypeSkipped(lifecycle, card.workItem.previewUrls.length);
   const issueNumber = lifecycle.githubIssueNumber;
   const branchName = lifecycle.branchName;
   const dueDateDisplay = lifecycle.dueAt
@@ -3964,8 +4087,13 @@ function WorkItemCardView({
     milestone !== null ||
     dueDateDisplay !== null;
 
-  const currentIdx = stages.findIndex((s) => s.id === card.workItem.stage);
-  const nextStage = currentIdx >= 0 ? stages[currentIdx + 1] : undefined;
+  const nextStage = isWorkItemClosedStage(card.workItem.stage, stages)
+    ? undefined
+    : (resolveNextWorkflowStage({
+        currentStageId: card.workItem.stage,
+        stages,
+        skipPrototype,
+      }) ?? undefined);
   const pendingGatesForNext = nextStage
     ? gates.filter(
         (g) =>
@@ -4300,8 +4428,12 @@ function WorkItemListRowView({
   const milestone = lifecycle.milestoneId
     ? (milestones.find((entry) => entry.id === lifecycle.milestoneId) ?? null)
     : null;
-  const hasPrd = lifecycle.prdStatus !== "none";
-  const hasProto = lifecycle.prototypeStatus !== "none" || lifecycle.prototypeUrl !== null;
+  const hasPrd = lifecycle.prdStatus === "draft" || lifecycle.prdStatus === "approved";
+  const hasProto =
+    lifecycle.prototypeStatus === "draft" ||
+    lifecycle.prototypeStatus === "approved" ||
+    lifecycle.prototypeUrl !== null;
+  const skipPrototype = isPrototypeSkipped(lifecycle, card.workItem.previewUrls.length);
   const issueNumber = lifecycle.githubIssueNumber;
   const branchName = lifecycle.branchName;
   const dueDateDisplay = lifecycle.dueAt
@@ -4310,8 +4442,13 @@ function WorkItemListRowView({
       ? formatShortDueDate(schedule.dueDate)
       : null;
 
-  const currentIdx = stages.findIndex((s) => s.id === card.workItem.stage);
-  const nextStage = currentIdx >= 0 ? stages[currentIdx + 1] : undefined;
+  const nextStage = isWorkItemClosedStage(card.workItem.stage, stages)
+    ? undefined
+    : (resolveNextWorkflowStage({
+        currentStageId: card.workItem.stage,
+        stages,
+        skipPrototype,
+      }) ?? undefined);
   const pendingGatesForNext = nextStage
     ? gates.filter(
         (g) =>

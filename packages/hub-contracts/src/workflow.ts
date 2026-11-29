@@ -188,6 +188,7 @@ export const WORKFLOW_PRESETS: Record<"lean" | "full-delivery", WorkflowConfig> 
       { id: "in_progress", label: "In Progress", category: "active" },
       { id: "review", label: "Review", category: "review" },
       { id: "done", label: "Done", category: "done" },
+      { id: "cancelled", label: "Cancelled", category: "cancelled" },
     ],
     gates: [],
     progressLedgers: [],
@@ -203,6 +204,7 @@ export const WORKFLOW_PRESETS: Record<"lean" | "full-delivery", WorkflowConfig> 
       { id: "review", label: "Final Review", category: "review" },
       { id: "staging", label: "Staging", category: "release" },
       { id: "done", label: "Released", category: "done" },
+      { id: "cancelled", label: "Cancelled", category: "cancelled" },
     ],
     gates: [
       {

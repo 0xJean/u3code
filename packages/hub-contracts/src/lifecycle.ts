@@ -7,10 +7,13 @@ import { AgileHorizon } from "./workflow.ts";
 export const DesignTier = Schema.Literals(["small", "medium", "large", "cross_repo"]);
 export type DesignTier = typeof DesignTier.Type;
 
+export const DeliveryTrack = Schema.Literals(["product_ui", "backend_service", "quick_task"]);
+export type DeliveryTrack = typeof DeliveryTrack.Type;
+
 export const BranchTopology = Schema.Literals(["dual_trunk", "single_trunk"]);
 export type BranchTopology = typeof BranchTopology.Type;
 
-export const ArtifactStatus = Schema.Literals(["none", "draft", "approved"]);
+export const ArtifactStatus = Schema.Literals(["none", "draft", "approved", "not_applicable"]);
 export type ArtifactStatus = typeof ArtifactStatus.Type;
 
 export const PipelinePhase = Schema.Literals([
@@ -27,6 +30,7 @@ export type PipelinePhase = typeof PipelinePhase.Type;
 export const WorkItemLifecycleMeta = Schema.Struct({
   plannedStartAt: Schema.NullOr(Schema.String),
   dueAt: Schema.NullOr(Schema.String),
+  deliveryTrack: DeliveryTrack,
   prdStatus: ArtifactStatus,
   prototypeStatus: ArtifactStatus,
   prototypeUrl: Schema.NullOr(Schema.String),
@@ -42,6 +46,9 @@ export const WorkItemLifecycleMeta = Schema.Struct({
   milestoneId: Schema.NullOr(Schema.String),
   roadmapHorizon: Schema.NullOr(AgileHorizon),
   storyPoints: Schema.NullOr(Schema.Int),
+  closedReason: Schema.NullOr(Schema.String),
+  closedAt: Schema.NullOr(Schema.String),
+  reopenStage: Schema.NullOr(Schema.String),
 });
 export type WorkItemLifecycleMeta = typeof WorkItemLifecycleMeta.Type;
 
@@ -60,11 +67,13 @@ export interface WorkItemSchedule {
 }
 
 const DESIGN_TIERS = new Set<DesignTier>(["small", "medium", "large", "cross_repo"]);
+const DELIVERY_TRACKS = new Set<DeliveryTrack>(["product_ui", "backend_service", "quick_task"]);
 const BRANCH_TOPOLOGIES = new Set<BranchTopology>(["dual_trunk", "single_trunk"]);
-const ARTIFACT_STATUSES = new Set<ArtifactStatus>(["none", "draft", "approved"]);
+const ARTIFACT_STATUSES = new Set<ArtifactStatus>(["none", "draft", "approved", "not_applicable"]);
 const AGILE_HORIZONS = new Set<AgileHorizon>(["now", "next", "later"]);
 
-const DONE_STAGES = new Set(["done", "released", "closed", "shipped", "cancelled"]);
+const CANCELLED_STAGES = new Set(["cancelled", "canceled", "closed"]);
+const DONE_STAGES = new Set(["done", "released", "closed", "shipped", "cancelled", "canceled"]);
 const RELEASE_STAGES = new Set(["staging", "release", "ready_to_release", "deploy"]);
 const REVIEW_STAGES = new Set(["review", "in_review", "qa", "code_review"]);
 const DEV_STAGES = new Set(["implement", "implementation", "in_progress", "dev", "development"]);
@@ -83,6 +92,96 @@ const GITHUB_ISSUE_URL_NUMBER_PATTERN = /\/issues\/(\d+)(?:[/?#]|$)/i;
 
 function isDesignTier(value: unknown): value is DesignTier {
   return typeof value === "string" && DESIGN_TIERS.has(value as DesignTier);
+}
+
+function isDeliveryTrack(value: unknown): value is DeliveryTrack {
+  return typeof value === "string" && DELIVERY_TRACKS.has(value as DeliveryTrack);
+}
+
+export function defaultDeliveryTrackForItemType(itemType: WorkItemType): DeliveryTrack {
+  switch (itemType) {
+    case "refactor":
+      return "backend_service";
+    case "bug":
+    case "chore":
+    case "security":
+      return "quick_task";
+    case "feature":
+    default:
+      return "product_ui";
+  }
+}
+
+export function isPrototypeSkipped(
+  lifecycle: Pick<WorkItemLifecycleMeta, "deliveryTrack" | "prototypeStatus" | "prototypeUrl">,
+  previewUrlCount = 0,
+): boolean {
+  if (lifecycle.prototypeStatus === "not_applicable") return true;
+  if (lifecycle.prototypeStatus === "draft" || lifecycle.prototypeStatus === "approved") {
+    return false;
+  }
+  if (lifecycle.prototypeUrl !== null || previewUrlCount > 0) return false;
+  return lifecycle.deliveryTrack !== "product_ui";
+}
+
+export function isWorkItemCancelledStage(
+  stageId: string,
+  stages?: ReadonlyArray<{ readonly id: string; readonly category?: string | undefined }>,
+): boolean {
+  const normalized = stageId.trim().toLowerCase();
+  if (CANCELLED_STAGES.has(normalized)) return true;
+  const matched = stages?.find((stage) => stage.id === stageId);
+  return matched?.category === "cancelled";
+}
+
+export function isWorkItemClosedStage(
+  stageId: string,
+  stages?: ReadonlyArray<{ readonly id: string; readonly category?: string | undefined }>,
+): boolean {
+  const normalized = stageId.trim().toLowerCase();
+  if (DONE_STAGES.has(normalized)) return true;
+  const matched = stages?.find((stage) => stage.id === stageId);
+  return matched?.category === "done" || matched?.category === "cancelled";
+}
+
+export function resolveNextWorkflowStage<
+  TStage extends {
+    readonly id: string;
+    readonly label: string;
+    readonly category?: string | undefined;
+  },
+>(input: {
+  readonly currentStageId: string;
+  readonly stages: ReadonlyArray<TStage>;
+  readonly skipPrototype?: boolean | undefined;
+}): TStage | null {
+  const currentIdx = input.stages.findIndex((stage) => stage.id === input.currentStageId);
+  if (currentIdx < 0) return null;
+  for (let i = currentIdx + 1; i < input.stages.length; i += 1) {
+    const candidate = input.stages[i];
+    if (!candidate) continue;
+    const normalized = candidate.id.trim().toLowerCase();
+    if (candidate.category === "cancelled" || CANCELLED_STAGES.has(normalized)) continue;
+    if (input.skipPrototype && PROTOTYPE_STAGES.has(normalized)) continue;
+    return candidate;
+  }
+  return null;
+}
+
+export function resolveReopenStageId(input: {
+  readonly reopenStage: string | null | undefined;
+  readonly stages: ReadonlyArray<{ readonly id: string; readonly category?: string | undefined }>;
+}): string {
+  const preferred = input.reopenStage?.trim() || null;
+  if (
+    preferred &&
+    !isWorkItemClosedStage(preferred, input.stages) &&
+    input.stages.some((stage) => stage.id === preferred)
+  ) {
+    return preferred;
+  }
+  const firstOpen = input.stages.find((stage) => !isWorkItemClosedStage(stage.id, input.stages));
+  return firstOpen?.id ?? "backlog";
 }
 
 function isBranchTopology(value: unknown): value is BranchTopology {
@@ -195,17 +294,26 @@ export function readWorkItemLifecycle(
       .find((url): url is string => url !== null) ?? null;
   const prototypeUrl = readTrimmedStringOrNull(attrs.prototypeUrl) ?? firstPreviewUrl;
 
+  const deliveryTrack: DeliveryTrack = isDeliveryTrack(attrs.deliveryTrack)
+    ? attrs.deliveryTrack
+    : attrs.prototypeStatus === "not_applicable"
+      ? "backend_service"
+      : defaultDeliveryTrackForItemType(workItem.itemType);
+
   const prdStatus: ArtifactStatus = isArtifactStatus(attrs.prdStatus)
     ? attrs.prdStatus
     : workItem.specMarkdown.trim().length > 40
       ? "draft"
       : "none";
 
+  const hasExplicitPreview = workItem.previewUrls.length > 0 || prototypeUrl !== null;
   const prototypeStatus: ArtifactStatus = isArtifactStatus(attrs.prototypeStatus)
     ? attrs.prototypeStatus
-    : workItem.previewUrls.length > 0 || prototypeUrl !== null
+    : hasExplicitPreview
       ? "draft"
-      : "none";
+      : deliveryTrack !== "product_ui"
+        ? "not_applicable"
+        : "none";
 
   const designTier: DesignTier = isDesignTier(attrs.designTier)
     ? attrs.designTier
@@ -239,10 +347,14 @@ export function readWorkItemLifecycle(
     ? attrs.roadmapHorizon
     : null;
   const storyPoints = readStoryPointsOrNull(attrs.storyPoints);
+  const closedReason = readTrimmedStringOrNull(attrs.closedReason);
+  const closedAt = readTrimmedStringOrNull(attrs.closedAt);
+  const reopenStage = readTrimmedStringOrNull(attrs.reopenStage);
 
   return {
     plannedStartAt,
     dueAt,
+    deliveryTrack,
     prdStatus,
     prototypeStatus,
     prototypeUrl,
@@ -258,6 +370,9 @@ export function readWorkItemLifecycle(
     milestoneId,
     roadmapHorizon,
     storyPoints,
+    closedReason,
+    closedAt,
+    reopenStage,
   };
 }
 
@@ -272,6 +387,9 @@ export function buildLifecycleAttributesPatch(
   }
   if (patch.dueAt !== undefined) {
     result.dueAt = patch.dueAt === null ? null : readTrimmedStringOrNull(patch.dueAt);
+  }
+  if (patch.deliveryTrack !== undefined && isDeliveryTrack(patch.deliveryTrack)) {
+    result.deliveryTrack = patch.deliveryTrack;
   }
   if (patch.prdStatus !== undefined && isArtifactStatus(patch.prdStatus)) {
     result.prdStatus = patch.prdStatus;
@@ -330,6 +448,17 @@ export function buildLifecycleAttributesPatch(
   if (patch.storyPoints !== undefined) {
     result.storyPoints =
       patch.storyPoints === null ? null : readStoryPointsOrNull(patch.storyPoints);
+  }
+  if (patch.closedReason !== undefined) {
+    result.closedReason =
+      patch.closedReason === null ? null : readTrimmedStringOrNull(patch.closedReason);
+  }
+  if (patch.closedAt !== undefined) {
+    result.closedAt = patch.closedAt === null ? null : readTrimmedStringOrNull(patch.closedAt);
+  }
+  if (patch.reopenStage !== undefined) {
+    result.reopenStage =
+      patch.reopenStage === null ? null : readTrimmedStringOrNull(patch.reopenStage);
   }
 
   return result;
@@ -433,19 +562,23 @@ export function deriveWorkItemPipelinePhase(
   if (DEV_STAGES.has(stage)) return "dev";
 
   const lifecycle = readWorkItemLifecycle(card.workItem);
+  const hasActivePrototype =
+    lifecycle.prototypeStatus === "draft" ||
+    lifecycle.prototypeStatus === "approved" ||
+    card.workItem.previewUrls.length > 0;
   if (
-    PROTOTYPE_STAGES.has(stage) ||
-    lifecycle.prototypeStatus !== "none" ||
-    card.workItem.previewUrls.length > 0
+    (!isPrototypeSkipped(lifecycle, card.workItem.previewUrls.length) &&
+      PROTOTYPE_STAGES.has(stage)) ||
+    hasActivePrototype
   ) {
     return "prototype";
   }
 
-  if (
-    PRD_STAGES.has(stage) ||
-    lifecycle.prdStatus !== "none" ||
-    card.workItem.specMarkdown.trim().length > 40
-  ) {
+  const hasActivePrd =
+    lifecycle.prdStatus === "draft" ||
+    lifecycle.prdStatus === "approved" ||
+    card.workItem.specMarkdown.trim().length > 40;
+  if (PRD_STAGES.has(stage) || hasActivePrd) {
     return "prd";
   }
 

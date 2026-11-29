@@ -698,4 +698,40 @@ describe("workItemPrompt", () => {
     expect(previewZh).toContain("深度落地总结与规则提炼");
     expect(previewZh).toContain("CORE-2");
   });
+
+  it("adapts PRD prompts for backend_service and quick_task tracks without requiring UI prototypes", () => {
+    const uiPrompt = buildPrdGenerationPrompt({
+      workItem: sampleWorkItem,
+      project: sampleProject,
+      locale: "en",
+    });
+    expect(uiPrompt).toContain("deliveryTrack=product_ui");
+    expect(uiPrompt).not.toContain("Backend / Non-UI Delivery Note");
+
+    const backendItem: WorkItem = {
+      ...sampleWorkItem,
+      itemType: "refactor",
+      attributes: {
+        deliveryTrack: "backend_service",
+        prototypeStatus: "not_applicable",
+      },
+    };
+    const backendEn = buildPrdGenerationPrompt({
+      workItem: backendItem,
+      project: sampleProject,
+      locale: "en",
+    });
+    expect(backendEn).toContain("deliveryTrack=backend_service");
+    expect(backendEn).toContain("## Backend / Non-UI Delivery Note");
+    expect(backendEn).toContain('prototypeStatus: "not_applicable"');
+
+    const backendZh = buildPrdGenerationPrompt({
+      workItem: backendItem,
+      project: sampleProject,
+      locale: "zh",
+    });
+    expect(backendZh).toContain("## 纯后台 / 非 UI 交付说明");
+    expect(backendZh).toContain('deliveryTrack: "backend_service"');
+    expect(backendZh).toContain('prototypeStatus: "not_applicable"');
+  });
 });

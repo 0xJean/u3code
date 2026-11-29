@@ -675,9 +675,16 @@ export function synthesizeProjectLandingRecap(input: {
     );
   }
 
-  // 3. UI Prototype: Items lacking interactive prototypes or preview URLs
+  // 3. UI Prototype: Items lacking interactive prototypes or preview URLs (skip backend/non-UI items)
   const featureCards = nonCancelledCards.filter((card) => card.workItem.itemType === "feature");
-  const prototypeCandidates = featureCards.length > 0 ? featureCards : nonCancelledCards;
+  const prototypeCandidates = (featureCards.length > 0 ? featureCards : nonCancelledCards).filter(
+    (card) => {
+      const lifecycle = readWorkItemLifecycle(card.workItem);
+      return (
+        lifecycle.deliveryTrack === "product_ui" && lifecycle.prototypeStatus !== "not_applicable"
+      );
+    },
+  );
   const missingPrototypeCards = prototypeCandidates.filter((card) => {
     const lifecycle = readWorkItemLifecycle(card.workItem);
     return (

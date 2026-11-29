@@ -4,8 +4,13 @@ import {
   STORY_POINT_SCALE,
   buildLifecycleAttributesPatch,
   deriveWorkItemPipelinePhase,
+  isPrototypeSkipped,
+  isWorkItemCancelledStage,
+  isWorkItemClosedStage,
   readWorkItemLifecycle,
   resolveLatestGateApprovals,
+  resolveNextWorkflowStage,
+  resolveReopenStageId,
   selectInjectedStandards,
   standardGitHubLabels,
   suggestWorkItemBranchName,
@@ -15,6 +20,7 @@ import {
   type BranchTopology,
   type ChangeRequestAudit,
   type ChecklistItem,
+  type DeliveryTrack,
   type DesignTier,
   type Project,
   type ProjectCycle,
@@ -30,8 +36,10 @@ import { T, useGT, useLocale, Var } from "gt-react";
 import {
   ActivityIcon,
   ArrowRightIcon,
+  BanIcon,
   BookOpenIcon,
   BotIcon,
+  CheckCircle2Icon,
   CheckIcon,
   CheckSquareIcon,
   ChevronRightIcon,
@@ -41,11 +49,15 @@ import {
   FlagIcon,
   PencilIcon,
   PlusIcon,
+  RotateCcwIcon,
+  ServerIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
+  SkipForwardIcon,
   SlidersHorizontalIcon,
   Trash2Icon,
   UnlinkIcon,
+  ZapIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
@@ -64,6 +76,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import {
   Select,
   SelectItem,
@@ -119,7 +132,11 @@ interface WorkItemDetailDialogProps {
   readonly repos?: ReadonlyArray<ProjectRepo> | undefined;
   readonly members?: ReadonlyArray<WorkspaceMember> | undefined;
   readonly roster?: ReadonlyArray<CockpitTeamMember> | undefined;
-  readonly stages: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+  readonly stages: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly category?: string | undefined;
+  }>;
   readonly gates: ReadonlyArray<{
     readonly key: string;
     readonly label: string;
@@ -623,6 +640,19 @@ function artifactStatusLabel(status: ArtifactStatus, gt: ReturnType<typeof useGT
       return gt("Draft");
     case "approved":
       return gt("Approved");
+    case "not_applicable":
+      return gt("Not needed");
+  }
+}
+
+function deliveryTrackLabel(track: DeliveryTrack, gt: ReturnType<typeof useGT>): string {
+  switch (track) {
+    case "product_ui":
+      return gt("UI & Prototype");
+    case "backend_service":
+      return gt("Backend / API");
+    case "quick_task":
+      return gt("Quick Task");
   }
 }
 
@@ -812,9 +842,15 @@ export function WorkItemDetailDialog({
   const [milestoneId, setMilestoneId] = useState("");
   const [roadmapHorizon, setRoadmapHorizon] = useState<AgileHorizon | null>(null);
   const [storyPoints, setStoryPoints] = useState<number | null>(null);
+  const [deliveryTrack, setDeliveryTrack] = useState<DeliveryTrack>("product_ui");
   const [designTier, setDesignTier] = useState<DesignTier>("medium");
   const [prdStatus, setPrdStatus] = useState<ArtifactStatus>("none");
   const [prototypeStatus, setPrototypeStatus] = useState<ArtifactStatus>("none");
+  const [closedReason, setClosedReason] = useState<string | null>(null);
+  const [reopenStage, setReopenStage] = useState<string | null>(null);
+  const [closePopoverOpen, setClosePopoverOpen] = useState(false);
+  const [closeReasonDraft, setCloseReasonDraft] = useState("");
+  const [transitioningStatus, setTransitioningStatus] = useState(false);
   const [prototypeUrl, setPrototypeUrl] = useState("");
   const [initialPrototypeUrl, setInitialPrototypeUrl] = useState("");
   const [githubIssueInput, setGithubIssueInput] = useState("");
@@ -868,9 +904,14 @@ export function WorkItemDetailDialog({
     setMilestoneId(lifecycle.milestoneId ?? "");
     setRoadmapHorizon(lifecycle.roadmapHorizon);
     setStoryPoints(lifecycle.storyPoints);
+    setDeliveryTrack(lifecycle.deliveryTrack);
     setDesignTier(lifecycle.designTier);
     setPrdStatus(lifecycle.prdStatus);
     setPrototypeStatus(lifecycle.prototypeStatus);
+    setClosedReason(lifecycle.closedReason);
+    setReopenStage(lifecycle.reopenStage);
+    setCloseReasonDraft("");
+    setClosePopoverOpen(false);
     setPrototypeUrl(hydratedProtoUrl);
     setInitialPrototypeUrl(hydratedProtoUrl);
     setGithubIssueInput(hydratedIssue);
@@ -926,12 +967,32 @@ export function WorkItemDetailDialog({
   const primaryRepoFullName =
     matchedRepoForSelectedLocal?.repoFullName ?? repos[0]?.repoFullName ?? null;
 
-  const selectedStageLabel = stages.find((s) => s.id === stage)?.label ?? stage;
-  const currentStageIndex = stages.findIndex((s) => s.id === stage);
-  const nextStage =
-    currentStageIndex >= 0 && currentStageIndex < stages.length - 1
-      ? (stages[currentStageIndex + 1] ?? null)
-      : null;
+  const stageOptions = stages.some((s) => s.id === "cancelled" || s.category === "cancelled")
+    ? stages
+    : [...stages, { id: "cancelled", label: gt("Cancelled / Closed"), category: "cancelled" }];
+  const selectedStageLabel = stageOptions.find((s) => s.id === stage)?.label ?? stage;
+  const skipPrototype = isPrototypeSkipped(
+    {
+      deliveryTrack,
+      prototypeStatus,
+      prototypeUrl: prototypeUrl.trim() || null,
+    },
+    activeDetail?.workItem.previewUrls.length ?? 0,
+  );
+  const skipPrd =
+    prdStatus === "not_applicable" ||
+    (deliveryTrack === "quick_task" && prdStatus === "none" && !specMarkdown.trim());
+  const isCancelledStage = isWorkItemCancelledStage(stage, stageOptions);
+  const isClosedStage = isWorkItemClosedStage(stage, stageOptions);
+  const doneStageOption =
+    stageOptions.find((s) => s.category === "done" || s.id === "done") ?? null;
+  const nextStage = isClosedStage
+    ? null
+    : resolveNextWorkflowStage({
+        currentStageId: stage,
+        stages: stageOptions,
+        skipPrototype,
+      });
 
   const verifiedCount = checklistItems.filter((item) => item.verified).length;
   const acPercent =
@@ -1031,13 +1092,23 @@ export function WorkItemDetailDialog({
     ? (projectMilestones.find((milestone) => milestone.id === milestoneId) ?? null)
     : null;
 
-  const buildLifecyclePatch = (): Record<string, unknown> =>
+  const buildLifecyclePatch = (
+    overrides?: Partial<{
+      readonly deliveryTrack: DeliveryTrack;
+      readonly prdStatus: ArtifactStatus;
+      readonly prototypeStatus: ArtifactStatus;
+      readonly closedReason: string | null;
+      readonly closedAt: string | null;
+      readonly reopenStage: string | null;
+    }>,
+  ): Record<string, unknown> =>
     buildLifecycleAttributesPatch({
       plannedStartAt: plannedStartAt.trim() || null,
       dueAt: dueAt.trim() || null,
+      deliveryTrack: overrides?.deliveryTrack ?? deliveryTrack,
       designTier,
-      prdStatus,
-      prototypeStatus,
+      prdStatus: overrides?.prdStatus ?? prdStatus,
+      prototypeStatus: overrides?.prototypeStatus ?? prototypeStatus,
       prototypeUrl: prototypeUrl.trim() || null,
       githubIssueNumber: parsedIssue.number,
       githubIssueUrl: parsedIssue.url,
@@ -1048,6 +1119,9 @@ export function WorkItemDetailDialog({
       milestoneId: milestoneId.trim() || null,
       roadmapHorizon,
       storyPoints,
+      ...(overrides?.closedReason !== undefined ? { closedReason: overrides.closedReason } : {}),
+      ...(overrides?.closedAt !== undefined ? { closedAt: overrides.closedAt } : {}),
+      ...(overrides?.reopenStage !== undefined ? { reopenStage: overrides.reopenStage } : {}),
     });
 
   const draftWorkItem: WorkItem | null = activeDetail
@@ -1077,10 +1151,12 @@ export function WorkItemDetailDialog({
         })
       : "intake";
 
-  const isDoneStage = currentPhase === "done";
-  const hasPrdArtifact = prdStatus !== "none" || specMarkdown.trim().length > 40;
+  const isDoneStage = currentPhase === "done" || isClosedStage;
+  const hasPrdArtifact =
+    prdStatus === "draft" || prdStatus === "approved" || specMarkdown.trim().length > 40;
   const hasPrototypeArtifact =
-    prototypeStatus !== "none" ||
+    prototypeStatus === "draft" ||
+    prototypeStatus === "approved" ||
     prototypeUrl.trim().length > 0 ||
     (activeDetail?.workItem.previewUrls.length ?? 0) > 0;
   const hasIssueOrAssignee =
@@ -1094,7 +1170,7 @@ export function WorkItemDetailDialog({
     currentPhase === "done";
   const hasMergedPr = (activeDetail?.changeRequests ?? []).some((cr) => cr.state === "merged");
   const isReviewDone = hasMergedPr || currentPhase === "release" || currentPhase === "done";
-  const isReleaseDone = isDoneStage;
+  const isReleaseDone = isDoneStage && !isCancelledStage;
 
   const rawLifecycleSteps: ReadonlyArray<{
     readonly id: CockpitStageArtKind;
@@ -1103,22 +1179,47 @@ export function WorkItemDetailDialog({
     readonly focusId: string;
   }> = [
     { id: "intake", label: gt("Intake"), done: true, focusId: "wid-title" },
-    { id: "prd", label: gt("AI PRD"), done: hasPrdArtifact, focusId: "wid-spec" },
-    {
-      id: "prototype",
-      label: gt("Prototype"),
-      done: hasPrototypeArtifact,
-      focusId: "wid-prototype-url",
-    },
-    { id: "issue", label: gt("Issue & Assign"), done: hasIssueOrAssignee, focusId: "wid-issue" },
+    ...(!skipPrd
+      ? [
+          {
+            id: "prd" as const,
+            label: deliveryTrack === "backend_service" ? gt("Tech Spec") : gt("AI PRD"),
+            done: hasPrdArtifact,
+            focusId: "wid-spec",
+          },
+        ]
+      : []),
+    ...(!skipPrototype
+      ? [
+          {
+            id: "prototype" as const,
+            label: gt("Prototype"),
+            done: hasPrototypeArtifact,
+            focusId: "wid-prototype-url",
+          },
+        ]
+      : []),
+    ...(deliveryTrack !== "quick_task" || hasIssueOrAssignee
+      ? [
+          {
+            id: "issue" as const,
+            label: gt("Issue & Assign"),
+            done: hasIssueOrAssignee,
+            focusId: "wid-issue",
+          },
+        ]
+      : []),
     { id: "dev", label: gt("Dev Branch"), done: hasDevBranch, focusId: "wid-branch" },
     { id: "review", label: gt("PR & Review"), done: isReviewDone, focusId: "wid-prs" },
     { id: "release", label: gt("Release"), done: isReleaseDone, focusId: "wid-gates" },
   ];
 
   const firstPendingStepIdx = rawLifecycleSteps.findIndex((step) => !step.done);
-  const activeStepIndex =
-    firstPendingStepIdx === -1 ? rawLifecycleSteps.length - 1 : firstPendingStepIdx;
+  const activeStepIndex = isCancelledStage
+    ? -1
+    : firstPendingStepIdx === -1
+      ? rawLifecycleSteps.length - 1
+      : firstPendingStepIdx;
 
   const isHotfixBranch = activeDetail
     ? activeDetail.workItem.priority === "p0" &&
@@ -1136,19 +1237,20 @@ export function WorkItemDetailDialog({
       (cr) => cr.triageBucket === "bot_blocked" || cr.triageBucket === "ci_blocked",
     ) ?? null;
 
-  const recommendedPipelineAction: PipelineActionKind | null = !activeDetail
-    ? null
-    : blockingPr
+  const recommendedPipelineAction: PipelineActionKind | null =
+    !activeDetail || isClosedStage
       ? null
-      : prdStatus === "none" && !specMarkdown.trim()
-        ? "prd"
-        : prdStatus !== "none" && prototypeStatus === "none" && !prototypeUrl.trim()
-          ? "prototype"
-          : !parsedIssue.number && !parsedIssue.url
-            ? "issue"
-            : activeDetail.changeRequests.length === 0 && !isDoneStage
-              ? "dev"
-              : null;
+      : blockingPr
+        ? null
+        : !skipPrd && prdStatus === "none" && !specMarkdown.trim()
+          ? "prd"
+          : !skipPrototype && hasPrdArtifact && prototypeStatus === "none" && !prototypeUrl.trim()
+            ? "prototype"
+            : deliveryTrack !== "quick_task" && !parsedIssue.number && !parsedIssue.url
+              ? "issue"
+              : activeDetail.changeRequests.length === 0 && !isDoneStage
+                ? "dev"
+                : null;
 
   const activePrdRulesCount = selectInjectedStandards(
     project?.workflowConfig.standards,
@@ -1175,18 +1277,25 @@ export function WorkItemDetailDialog({
       action: "prd",
       stage: "prd",
       tone: "info",
-      title: gt("AI Draft PRD"),
-      caption: gt("Generate spec, design tier, and acceptance criteria"),
+      title: deliveryTrack === "backend_service" ? gt("AI Tech Spec & API") : gt("AI Draft PRD"),
+      caption:
+        deliveryTrack === "backend_service"
+          ? gt("Generate architecture, API contracts, and acceptance criteria")
+          : gt("Generate spec, design tier, and acceptance criteria"),
       linkedRulesCount: activePrdRulesCount,
     },
-    {
-      action: "prototype",
-      stage: "prototype",
-      tone: "violet",
-      title: gt("AI Prototype"),
-      caption: gt("Build a clickable UI preview from the PRD"),
-      linkedRulesCount: activePrototypeRulesCount,
-    },
+    ...(!skipPrototype
+      ? [
+          {
+            action: "prototype" as const,
+            stage: "prototype" as const,
+            tone: "violet" as const,
+            title: gt("AI Prototype"),
+            caption: gt("Build a clickable UI preview from the PRD"),
+            linkedRulesCount: activePrototypeRulesCount,
+          },
+        ]
+      : []),
     {
       action: "issue",
       stage: "issue",
@@ -1228,7 +1337,11 @@ export function WorkItemDetailDialog({
     setNewAcText("");
   };
 
-  const handleSave = async (stageOverride?: string) => {
+  const handleSave = async (
+    stageOverride?: string,
+    lifecycleOverrides?: Parameters<typeof buildLifecyclePatch>[0],
+    customSuccessToast?: string,
+  ) => {
     if (!workItemId || !activeDetail || !title.trim()) return;
     const targetStage = stageOverride ?? stage;
     setSaving(true);
@@ -1246,21 +1359,29 @@ export function WorkItemDetailDialog({
         assigneeType: decodedAssignee.assigneeType,
         assigneeUserId: decodedAssignee.assigneeUserId,
         assigneeRunnerId: decodedAssignee.assigneeRunnerId,
-        attributes: buildLifecyclePatch(),
+        attributes: buildLifecyclePatch(lifecycleOverrides),
       },
     });
     setSaving(false);
     if (res._tag === "Success") {
       const savedStage = res.value.workItem.stage;
+      const savedLifecycle = readWorkItemLifecycle(res.value.workItem);
       setStage(savedStage);
+      setDeliveryTrack(savedLifecycle.deliveryTrack);
+      setPrdStatus(savedLifecycle.prdStatus);
+      setPrototypeStatus(savedLifecycle.prototypeStatus);
+      setClosedReason(savedLifecycle.closedReason);
+      setReopenStage(savedLifecycle.reopenStage);
       setDetail((prev) => (prev ? { ...prev, workItem: res.value.workItem } : prev));
       setInitialPrototypeUrl(prototypeUrl.trim());
       toastManager.add({
-        title: stageOverride
-          ? gt("Advanced to {stage}", {
-              stage: stages.find((s) => s.id === savedStage)?.label ?? savedStage,
-            })
-          : gt("Work item saved"),
+        title:
+          customSuccessToast ??
+          (stageOverride
+            ? gt("Advanced to {stage}", {
+                stage: stageOptions.find((s) => s.id === savedStage)?.label ?? savedStage,
+              })
+            : gt("Work item saved")),
         type: "success",
       });
       onUpdated();
@@ -1270,6 +1391,80 @@ export function WorkItemDetailDialog({
         type: "error",
       });
     }
+  };
+
+  const handleApplyDeliveryTrack = async (nextTrack: DeliveryTrack, persistNow = false) => {
+    const nextProtoStatus: ArtifactStatus =
+      nextTrack === "product_ui"
+        ? prototypeStatus === "not_applicable"
+          ? "none"
+          : prototypeStatus
+        : "not_applicable";
+    const nextPrdStatus: ArtifactStatus =
+      nextTrack === "quick_task" && prdStatus === "none" && !specMarkdown.trim()
+        ? "not_applicable"
+        : nextTrack !== "quick_task" && prdStatus === "not_applicable"
+          ? "none"
+          : prdStatus;
+    setDeliveryTrack(nextTrack);
+    setPrototypeStatus(nextProtoStatus);
+    setPrdStatus(nextPrdStatus);
+    if (persistNow) {
+      await handleSave(
+        undefined,
+        {
+          deliveryTrack: nextTrack,
+          prototypeStatus: nextProtoStatus,
+          prdStatus: nextPrdStatus,
+        },
+        nextTrack === "backend_service"
+          ? gt("Switched to Backend / API flow (prototype skipped)")
+          : nextTrack === "quick_task"
+            ? gt("Switched to Quick Task flow")
+            : gt("Switched to UI & Prototype flow"),
+      );
+    }
+  };
+
+  const handleCloseWorkItem = async (mode: "done" | "cancelled") => {
+    if (!workItemId || !activeDetail || transitioningStatus) return;
+    const targetStage = mode === "done" ? (doneStageOption?.id ?? "done") : "cancelled";
+    const priorStage = isClosedStage ? reopenStage : stage;
+    const reasonText = mode === "cancelled" ? closeReasonDraft.trim() || null : null;
+    setTransitioningStatus(true);
+    await handleSave(
+      targetStage,
+      {
+        reopenStage: priorStage,
+        closedAt: new Date().toISOString(),
+        closedReason: reasonText,
+      },
+      mode === "done" ? gt("Marked work item complete") : gt("Work item closed"),
+    );
+    setTransitioningStatus(false);
+    setClosePopoverOpen(false);
+    setCloseReasonDraft("");
+  };
+
+  const handleReopenWorkItem = async () => {
+    if (!workItemId || !activeDetail || transitioningStatus) return;
+    const restoredStage = resolveReopenStageId({
+      reopenStage,
+      stages: stageOptions,
+    });
+    setTransitioningStatus(true);
+    await handleSave(
+      restoredStage,
+      {
+        closedAt: null,
+        closedReason: null,
+        reopenStage: null,
+      },
+      gt("Reopened work item in {stage}", {
+        stage: stageOptions.find((s) => s.id === restoredStage)?.label ?? restoredStage,
+      }),
+    );
+    setTransitioningStatus(false);
   };
 
   const handleAdvanceStage = async () => {
@@ -1434,153 +1629,138 @@ export function WorkItemDetailDialog({
     readonly description: ReactNode;
     readonly action: ReactNode;
   } | null = activeDetail
-    ? blockingPr
+    ? isCancelledStage
       ? {
-          tone: "error",
-          dotTone: "error",
-          ring: true,
-          icon: <ShieldAlertIcon />,
-          eyebrow: <T>Next step</T>,
-          meta: `${blockingPr.repoFullName}#${blockingPr.number}`,
-          description:
-            blockingPr.triageBucket === "bot_blocked" ? (
-              <T>Automated review flagged blocking findings. Inspect and resolve before merging.</T>
-            ) : (
-              <T>CI checks failed on this pull request. Inspect the failing checks to unblock.</T>
-            ),
-          action: onOpenChangeRequest ? (
-            <Button
-              size="sm"
-              variant="destructive"
-              onClick={() => {
-                onOpenChangeRequest(blockingPr);
-                onClose();
-              }}
-            >
-              <T>Open Blocking PR</T>
-              <ArrowRightIcon />
-            </Button>
-          ) : isSafeExternalUrl(blockingPr.url) ? (
-            <Button
-              render={
-                <a href={blockingPr.url} rel="noreferrer" target="_blank">
-                  <T>Open Blocking PR</T>
-                  <ExternalLinkIcon />
-                </a>
-              }
-              size="sm"
-              variant="destructive"
-            />
+          tone: "neutral",
+          dotTone: "neutral",
+          ring: false,
+          icon: <BanIcon />,
+          eyebrow: <T>Closed / Cancelled</T>,
+          description: closedReason ? (
+            <T>
+              This work item is closed: <Var>{closedReason}</Var>
+            </T>
           ) : (
-            <Button size="sm" variant="destructive" onClick={() => focusElementById("wid-prs")}>
-              <T>Open Blocking PR</T>
-              <ArrowRightIcon />
+            <T>This work item is closed and archived from active delivery.</T>
+          ),
+          action: (
+            <Button
+              disabled={saving || transitioningStatus}
+              size="sm"
+              variant="outline"
+              onClick={() => void handleReopenWorkItem()}
+            >
+              <RotateCcwIcon />
+              <T>Reopen Work Item</T>
             </Button>
           ),
         }
-      : prdStatus === "none" && !specMarkdown.trim()
+      : isClosedStage
         ? {
-            tone: "info",
-            dotTone: "info",
-            ring: false,
-            icon: <CockpitStageArtworkIcon stage="prd" />,
-            eyebrow: <T>Next step</T>,
+            tone: "success",
+            dotTone: "success",
+            ring: true,
+            icon: <CheckIcon />,
+            eyebrow: <T>Completed / Shipped</T>,
             description: (
-              <T>
-                No specification yet. Draft a structured PRD with design tier and acceptance
-                criteria.
-              </T>
+              <T>All delivery steps and workflow stages are complete for this work item.</T>
             ),
             action: (
-              <Button
-                disabled={!selectedLocalProject || launchingAction !== null}
-                size="sm"
-                title={
-                  !selectedLocalProject
-                    ? gt("Add a local repository in the sidebar first.")
-                    : undefined
-                }
-                variant="default"
-                onClick={() => void handleLaunchPipelineAction("prd")}
-              >
-                {launchingAction === "prd" ? <T>Opening...</T> : <T>AI Draft PRD</T>}
-                <ArrowRightIcon />
-              </Button>
+              <div className="flex items-center gap-2">
+                <Badge size="default" variant="success">
+                  <CheckIcon />
+                  <T>Shipped</T>
+                </Badge>
+                <Button
+                  disabled={saving || transitioningStatus}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleReopenWorkItem()}
+                >
+                  <RotateCcwIcon />
+                  <T>Reopen</T>
+                </Button>
+              </div>
             ),
           }
-        : prdStatus !== "none" && prototypeStatus === "none" && !prototypeUrl.trim()
+        : blockingPr
           ? {
-              tone: "violet",
-              dotTone: "info",
-              ring: false,
-              icon: <CockpitStageArtworkIcon stage="prototype" />,
+              tone: "error",
+              dotTone: "error",
+              ring: true,
+              icon: <ShieldAlertIcon />,
               eyebrow: <T>Next step</T>,
-              description: (
-                <T>
-                  PRD is in place. Generate a clickable interactive prototype to validate the
-                  experience early.
-                </T>
-              ),
-              action: (
+              meta: `${blockingPr.repoFullName}#${blockingPr.number}`,
+              description:
+                blockingPr.triageBucket === "bot_blocked" ? (
+                  <T>
+                    Automated review flagged blocking findings. Inspect and resolve before merging.
+                  </T>
+                ) : (
+                  <T>
+                    CI checks failed on this pull request. Inspect the failing checks to unblock.
+                  </T>
+                ),
+              action: onOpenChangeRequest ? (
                 <Button
-                  disabled={!selectedLocalProject || launchingAction !== null}
                   size="sm"
-                  title={
-                    !selectedLocalProject
-                      ? gt("Add a local repository in the sidebar first.")
-                      : undefined
-                  }
-                  variant="default"
-                  onClick={() => void handleLaunchPipelineAction("prototype")}
+                  variant="destructive"
+                  onClick={() => {
+                    onOpenChangeRequest(blockingPr);
+                    onClose();
+                  }}
                 >
-                  {launchingAction === "prototype" ? <T>Opening...</T> : <T>AI Prototype</T>}
+                  <T>Open Blocking PR</T>
+                  <ArrowRightIcon />
+                </Button>
+              ) : isSafeExternalUrl(blockingPr.url) ? (
+                <Button
+                  render={
+                    <a href={blockingPr.url} rel="noreferrer" target="_blank">
+                      <T>Open Blocking PR</T>
+                      <ExternalLinkIcon />
+                    </a>
+                  }
+                  size="sm"
+                  variant="destructive"
+                />
+              ) : (
+                <Button size="sm" variant="destructive" onClick={() => focusElementById("wid-prs")}>
+                  <T>Open Blocking PR</T>
                   <ArrowRightIcon />
                 </Button>
               ),
             }
-          : !parsedIssue.number && !parsedIssue.url
+          : !skipPrd && prdStatus === "none" && !specMarkdown.trim()
             ? {
-                tone: "warning",
-                dotTone: "warning",
+                tone: "info",
+                dotTone: "info",
                 ring: false,
-                icon: <CockpitStageArtworkIcon stage="issue" />,
+                icon: <CockpitStageArtworkIcon stage="prd" />,
                 eyebrow: <T>Next step</T>,
-                description: (
-                  <T>
-                    Dispatch a labeled GitHub Issue to align scope and track implementation handoff.
-                  </T>
-                ),
-                action: (
-                  <Button
-                    disabled={!selectedLocalProject || launchingAction !== null}
-                    size="sm"
-                    title={
-                      !selectedLocalProject
-                        ? gt("Add a local repository in the sidebar first.")
-                        : undefined
-                    }
-                    variant="default"
-                    onClick={() => void handleLaunchPipelineAction("issue")}
-                  >
-                    {launchingAction === "issue" ? <T>Opening...</T> : <T>Submit GitHub Issue</T>}
-                    <ArrowRightIcon />
-                  </Button>
-                ),
-              }
-            : activeDetail.changeRequests.length === 0 && !isDoneStage
-              ? {
-                  tone: "primary",
-                  dotTone: "info",
-                  ring: false,
-                  icon: <CockpitStageArtworkIcon stage="dev" />,
-                  eyebrow: <T>Next step</T>,
-                  description: (
+                description:
+                  deliveryTrack === "backend_service" ? (
                     <T>
-                      Ready to build. Cut a governed dev branch and implement the acceptance
+                      Backend / API track active. Draft a technical design spec with API contracts,
+                      data model, and acceptance criteria.
+                    </T>
+                  ) : (
+                    <T>
+                      No specification yet. Draft a structured PRD with design tier and acceptance
                       criteria.
                     </T>
                   ),
-                  action: (
+                action: (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      disabled={saving}
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleApplyDeliveryTrack("quick_task", true)}
+                    >
+                      <SkipForwardIcon />
+                      <T>Skip to Dev</T>
+                    </Button>
                     <Button
                       disabled={!selectedLocalProject || launchingAction !== null}
                       size="sm"
@@ -1590,60 +1770,174 @@ export function WorkItemDetailDialog({
                           : undefined
                       }
                       variant="default"
-                      onClick={() => void handleLaunchPipelineAction("dev")}
+                      onClick={() => void handleLaunchPipelineAction("prd")}
                     >
-                      {launchingAction === "dev" ? <T>Opening...</T> : <T>Start Dev Branch</T>}
+                      {launchingAction === "prd" ? (
+                        <T>Opening...</T>
+                      ) : deliveryTrack === "backend_service" ? (
+                        <T>AI Tech Spec</T>
+                      ) : (
+                        <T>AI Draft PRD</T>
+                      )}
                       <ArrowRightIcon />
                     </Button>
+                  </div>
+                ),
+              }
+            : !skipPrototype && hasPrdArtifact && prototypeStatus === "none" && !prototypeUrl.trim()
+              ? {
+                  tone: "violet",
+                  dotTone: "info",
+                  ring: false,
+                  icon: <CockpitStageArtworkIcon stage="prototype" />,
+                  eyebrow: <T>Next step</T>,
+                  description: (
+                    <T>
+                      PRD is in place. Generate a clickable UI prototype, or skip prototype if this
+                      is a backend / non-UI task.
+                    </T>
+                  ),
+                  action: (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        disabled={saving}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleApplyDeliveryTrack("backend_service", true)}
+                      >
+                        <SkipForwardIcon />
+                        <T>No UI · Skip Prototype</T>
+                      </Button>
+                      <Button
+                        disabled={!selectedLocalProject || launchingAction !== null}
+                        size="sm"
+                        title={
+                          !selectedLocalProject
+                            ? gt("Add a local repository in the sidebar first.")
+                            : undefined
+                        }
+                        variant="default"
+                        onClick={() => void handleLaunchPipelineAction("prototype")}
+                      >
+                        {launchingAction === "prototype" ? <T>Opening...</T> : <T>AI Prototype</T>}
+                        <ArrowRightIcon />
+                      </Button>
+                    </div>
                   ),
                 }
-              : nextStage
+              : deliveryTrack !== "quick_task" && !parsedIssue.number && !parsedIssue.url
                 ? {
-                    tone: "primary",
-                    dotTone: "info",
+                    tone: "warning",
+                    dotTone: "warning",
                     ring: false,
-                    icon: <CockpitStageArtworkIcon stage="release" />,
+                    icon: <CockpitStageArtworkIcon stage="issue" />,
                     eyebrow: <T>Next step</T>,
                     description: (
                       <T>
-                        Artifacts are lined up. Advance this work item from{" "}
-                        <Var>{selectedStageLabel}</Var> to <Var>{nextStage.label}</Var>.
+                        Dispatch a labeled GitHub Issue to align scope and track implementation
+                        handoff.
                       </T>
                     ),
                     action: (
                       <Button
-                        disabled={saving || !title.trim()}
+                        disabled={!selectedLocalProject || launchingAction !== null}
                         size="sm"
+                        title={
+                          !selectedLocalProject
+                            ? gt("Add a local repository in the sidebar first.")
+                            : undefined
+                        }
                         variant="default"
-                        onClick={() => void handleAdvanceStage()}
+                        onClick={() => void handleLaunchPipelineAction("issue")}
                       >
-                        {advancingStage ? (
-                          <T>Advancing...</T>
+                        {launchingAction === "issue" ? (
+                          <T>Opening...</T>
                         ) : (
-                          <T>
-                            Advance to <Var>{nextStage.label}</Var>
-                          </T>
+                          <T>Submit GitHub Issue</T>
                         )}
                         <ArrowRightIcon />
                       </Button>
                     ),
                   }
-                : {
-                    tone: "success",
-                    dotTone: "success",
-                    ring: true,
-                    icon: <CheckIcon />,
-                    eyebrow: <T>Ready / Shipped</T>,
-                    description: (
-                      <T>All delivery steps and workflow stages are complete for this work item.</T>
-                    ),
-                    action: (
-                      <Badge size="default" variant="success">
-                        <CheckIcon />
-                        {isDoneStage ? <T>Shipped</T> : <T>Ready</T>}
-                      </Badge>
-                    ),
-                  }
+                : activeDetail.changeRequests.length === 0 && !isDoneStage
+                  ? {
+                      tone: "primary",
+                      dotTone: "info",
+                      ring: false,
+                      icon: <CockpitStageArtworkIcon stage="dev" />,
+                      eyebrow: <T>Next step</T>,
+                      description: (
+                        <T>
+                          Ready to build. Cut a governed dev branch and implement the acceptance
+                          criteria.
+                        </T>
+                      ),
+                      action: (
+                        <Button
+                          disabled={!selectedLocalProject || launchingAction !== null}
+                          size="sm"
+                          title={
+                            !selectedLocalProject
+                              ? gt("Add a local repository in the sidebar first.")
+                              : undefined
+                          }
+                          variant="default"
+                          onClick={() => void handleLaunchPipelineAction("dev")}
+                        >
+                          {launchingAction === "dev" ? <T>Opening...</T> : <T>Start Dev Branch</T>}
+                          <ArrowRightIcon />
+                        </Button>
+                      ),
+                    }
+                  : nextStage
+                    ? {
+                        tone: "primary",
+                        dotTone: "info",
+                        ring: false,
+                        icon: <CockpitStageArtworkIcon stage="release" />,
+                        eyebrow: <T>Next step</T>,
+                        description: (
+                          <T>
+                            Artifacts are lined up. Advance this work item from{" "}
+                            <Var>{selectedStageLabel}</Var> to <Var>{nextStage.label}</Var>.
+                          </T>
+                        ),
+                        action: (
+                          <Button
+                            disabled={saving || !title.trim()}
+                            size="sm"
+                            variant="default"
+                            onClick={() => void handleAdvanceStage()}
+                          >
+                            {advancingStage ? (
+                              <T>Advancing...</T>
+                            ) : (
+                              <T>
+                                Advance to <Var>{nextStage.label}</Var>
+                              </T>
+                            )}
+                            <ArrowRightIcon />
+                          </Button>
+                        ),
+                      }
+                    : {
+                        tone: "success",
+                        dotTone: "success",
+                        ring: true,
+                        icon: <CheckIcon />,
+                        eyebrow: <T>Ready / Shipped</T>,
+                        description: (
+                          <T>
+                            All delivery steps and workflow stages are complete for this work item.
+                          </T>
+                        ),
+                        action: (
+                          <Badge size="default" variant="success">
+                            <CheckIcon />
+                            {isDoneStage ? <T>Shipped</T> : <T>Ready</T>}
+                          </Badge>
+                        ),
+                      }
     : null;
 
   return (
@@ -1675,6 +1969,25 @@ export function WorkItemDetailDialog({
                   </span>
                   <CockpitPriorityDot priority={activeDetail.workItem.priority} />
                   <CockpitHealthDot health={health} label={workHealthLabel(health, gt)} />
+                  {deliveryTrack !== "product_ui" ? (
+                    <Badge
+                      size="sm"
+                      variant={deliveryTrack === "backend_service" ? "info" : "secondary"}
+                    >
+                      {deliveryTrack === "backend_service" ? (
+                        <ServerIcon aria-hidden />
+                      ) : (
+                        <ZapIcon aria-hidden />
+                      )}
+                      <span>{deliveryTrackLabel(deliveryTrack, gt)}</span>
+                    </Badge>
+                  ) : null}
+                  {isCancelledStage ? (
+                    <Badge size="sm" variant="secondary">
+                      <BanIcon aria-hidden />
+                      <T>Closed</T>
+                    </Badge>
+                  ) : null}
                   {storyPoints !== null ? (
                     <Tooltip>
                       <TooltipTrigger
@@ -2516,6 +2829,39 @@ export function WorkItemDetailDialog({
                         </div>
 
                         <div>
+                          <CockpitFieldLabel>
+                            <T>Delivery Track</T>
+                          </CockpitFieldLabel>
+                          <div
+                            aria-label={gt("Delivery Track")}
+                            className="grid grid-cols-3 gap-1"
+                            role="group"
+                          >
+                            {(["product_ui", "backend_service", "quick_task"] as const).map(
+                              (track) => {
+                                const active = deliveryTrack === track;
+                                return (
+                                  <button
+                                    key={track}
+                                    aria-pressed={active}
+                                    className={cn(
+                                      "cursor-pointer truncate rounded-md border px-1.5 py-1 text-2xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                                      active
+                                        ? "border-primary/45 bg-primary/15 text-primary shadow-2xs"
+                                        : "border-border/55 bg-background/60 text-muted-foreground hover:border-border hover:bg-accent/40 hover:text-foreground",
+                                    )}
+                                    type="button"
+                                    onClick={() => void handleApplyDeliveryTrack(track, false)}
+                                  >
+                                    {deliveryTrackLabel(track, gt)}
+                                  </button>
+                                );
+                              },
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
                           <div className="mb-1.5 flex items-center justify-between gap-1.5">
                             <label
                               className="text-xs font-medium text-muted-foreground"
@@ -2546,7 +2892,7 @@ export function WorkItemDetailDialog({
                               <SelectValue>{selectedStageLabel}</SelectValue>
                             </SelectTrigger>
                             <SelectPopup>
-                              {stages.map((s) => (
+                              {stageOptions.map((s) => (
                                 <SelectItem key={s.id} value={s.id}>
                                   {s.label}
                                 </SelectItem>
@@ -2936,7 +3282,12 @@ export function WorkItemDetailDialog({
                             <Select
                               value={prdStatus}
                               onValueChange={(value) => {
-                                if (value === "none" || value === "draft" || value === "approved") {
+                                if (
+                                  value === "none" ||
+                                  value === "draft" ||
+                                  value === "approved" ||
+                                  value === "not_applicable"
+                                ) {
                                   setPrdStatus(value);
                                 }
                               }}
@@ -2948,6 +3299,7 @@ export function WorkItemDetailDialog({
                                 <SelectItem value="none">{gt("None")}</SelectItem>
                                 <SelectItem value="draft">{gt("Draft")}</SelectItem>
                                 <SelectItem value="approved">{gt("Approved")}</SelectItem>
+                                <SelectItem value="not_applicable">{gt("Not needed")}</SelectItem>
                               </SelectPopup>
                             </Select>
                           </div>
@@ -2959,7 +3311,12 @@ export function WorkItemDetailDialog({
                             <Select
                               value={prototypeStatus}
                               onValueChange={(value) => {
-                                if (value === "none" || value === "draft" || value === "approved") {
+                                if (
+                                  value === "none" ||
+                                  value === "draft" ||
+                                  value === "approved" ||
+                                  value === "not_applicable"
+                                ) {
                                   setPrototypeStatus(value);
                                 }
                               }}
@@ -2973,6 +3330,7 @@ export function WorkItemDetailDialog({
                                 <SelectItem value="none">{gt("None")}</SelectItem>
                                 <SelectItem value="draft">{gt("Draft")}</SelectItem>
                                 <SelectItem value="approved">{gt("Approved")}</SelectItem>
+                                <SelectItem value="not_applicable">{gt("Not needed")}</SelectItem>
                               </SelectPopup>
                             </Select>
                           </div>
@@ -3106,61 +3464,63 @@ export function WorkItemDetailDialog({
                         </div>
                       </CockpitSurfaceRow>
 
-                      <CockpitSurfaceRow className="space-y-2" density="compact">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <CockpitIconBadge size="sm" tone="violet">
-                              <CockpitArtifactIcon kind="prototype" />
-                            </CockpitIconBadge>
-                            <label
-                              className="truncate text-xs font-medium text-foreground"
-                              htmlFor="wid-prototype-url"
+                      {!skipPrototype || hasPrototypeLinked ? (
+                        <CockpitSurfaceRow className="space-y-2" density="compact">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <CockpitIconBadge size="sm" tone="violet">
+                                <CockpitArtifactIcon kind="prototype" />
+                              </CockpitIconBadge>
+                              <label
+                                className="truncate text-xs font-medium text-foreground"
+                                htmlFor="wid-prototype-url"
+                              >
+                                <T>Prototype &amp; Preview</T>
+                              </label>
+                            </div>
+                            <span
+                              className={cn(
+                                "inline-flex shrink-0 items-center gap-1 text-2xs font-medium",
+                                hasPrototypeLinked
+                                  ? "text-success-foreground"
+                                  : "text-muted-foreground",
+                              )}
                             >
-                              <T>Prototype &amp; Preview</T>
-                            </label>
+                              <CockpitStatusDot
+                                ring={hasPrototypeLinked}
+                                tone={hasPrototypeLinked ? "success" : "neutral"}
+                              />
+                              {hasPrototypeLinked ? <T>Linked</T> : <T>Not linked</T>}
+                            </span>
                           </div>
-                          <span
-                            className={cn(
-                              "inline-flex shrink-0 items-center gap-1 text-2xs font-medium",
-                              hasPrototypeLinked
-                                ? "text-success-foreground"
-                                : "text-muted-foreground",
-                            )}
-                          >
-                            <CockpitStatusDot
-                              ring={hasPrototypeLinked}
-                              tone={hasPrototypeLinked ? "success" : "neutral"}
-                            />
-                            {hasPrototypeLinked ? <T>Linked</T> : <T>Not linked</T>}
-                          </span>
-                        </div>
 
-                        <div className="flex items-center gap-1.5">
-                          <div className="min-w-0 flex-1">
-                            <Input
-                              font="mono"
-                              id="wid-prototype-url"
-                              placeholder={gt("https://preview.example.com/prototype")}
-                              size="sm"
-                              value={prototypeUrl}
-                              onChange={(event) => setPrototypeUrl(event.target.value)}
-                            />
+                          <div className="flex items-center gap-1.5">
+                            <div className="min-w-0 flex-1">
+                              <Input
+                                font="mono"
+                                id="wid-prototype-url"
+                                placeholder={gt("https://preview.example.com/prototype")}
+                                size="sm"
+                                value={prototypeUrl}
+                                onChange={(event) => setPrototypeUrl(event.target.value)}
+                              />
+                            </div>
+                            {hasValidPrototypeUrl ? (
+                              <Button
+                                aria-label={gt("Open Prototype Preview")}
+                                render={
+                                  <a href={prototypeUrl.trim()} rel="noreferrer" target="_blank">
+                                    <ExternalLinkIcon />
+                                    {gt("Open", { $context: "verb, opens an external link" })}
+                                  </a>
+                                }
+                                size="xs"
+                                variant="outline"
+                              />
+                            ) : null}
                           </div>
-                          {hasValidPrototypeUrl ? (
-                            <Button
-                              aria-label={gt("Open Prototype Preview")}
-                              render={
-                                <a href={prototypeUrl.trim()} rel="noreferrer" target="_blank">
-                                  <ExternalLinkIcon />
-                                  {gt("Open", { $context: "verb, opens an external link" })}
-                                </a>
-                              }
-                              size="xs"
-                              variant="outline"
-                            />
-                          ) : null}
-                        </div>
-                      </CockpitSurfaceRow>
+                        </CockpitSurfaceRow>
+                      ) : null}
                     </CockpitSurface>
                   </section>
                 </aside>
@@ -3170,16 +3530,107 @@ export function WorkItemDetailDialog({
         </DialogPanel>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            <T>Close</T>
-          </DialogClose>
-          <Button
-            disabled={saving || !activeDetail || !title.trim()}
-            variant="default"
-            onClick={() => void handleSave()}
-          >
-            {saving ? <T>Saving...</T> : <T>Save Changes</T>}
-          </Button>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeDetail ? (
+                isClosedStage ? (
+                  <Button
+                    disabled={saving || transitioningStatus}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleReopenWorkItem()}
+                  >
+                    <RotateCcwIcon />
+                    <T>Reopen Work Item</T>
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      disabled={saving || transitioningStatus || !title.trim()}
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleCloseWorkItem("done")}
+                    >
+                      <CheckCircle2Icon />
+                      <T>Mark Complete</T>
+                    </Button>
+                    <Popover open={closePopoverOpen} onOpenChange={setClosePopoverOpen}>
+                      <PopoverTrigger
+                        render={
+                          <Button
+                            disabled={saving || transitioningStatus || !title.trim()}
+                            size="sm"
+                            variant="destructive-outline"
+                          />
+                        }
+                      >
+                        <BanIcon />
+                        <T>Close / Cancel</T>
+                      </PopoverTrigger>
+                      <PopoverPopup align="start" side="top" width="sm">
+                        <div className="space-y-2.5 p-1">
+                          <div className="space-y-0.5">
+                            <p className="text-xs font-medium text-foreground">
+                              <T>Close this work item?</T>
+                            </p>
+                            <p className="text-2xs text-muted-foreground">
+                              <T>
+                                Moves it to Closed / Cancelled so it leaves active views. You can
+                                reopen it anytime.
+                              </T>
+                            </p>
+                          </div>
+                          <Input
+                            aria-label={gt("Optional close reason")}
+                            placeholder={gt("Reason (optional, e.g. duplicate, won't do)")}
+                            size="sm"
+                            value={closeReasonDraft}
+                            onChange={(event) => setCloseReasonDraft(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                event.preventDefault();
+                                void handleCloseWorkItem("cancelled");
+                              }
+                            }}
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="xs"
+                              variant="ghost-muted"
+                              onClick={() => setClosePopoverOpen(false)}
+                            >
+                              <T>Keep Open</T>
+                            </Button>
+                            <Button
+                              disabled={saving || transitioningStatus}
+                              size="xs"
+                              variant="destructive"
+                              onClick={() => void handleCloseWorkItem("cancelled")}
+                            >
+                              <BanIcon />
+                              <T>Confirm Close</T>
+                            </Button>
+                          </div>
+                        </div>
+                      </PopoverPopup>
+                    </Popover>
+                  </>
+                )
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <DialogClose render={<Button variant="outline" />}>
+                <T>Close Window</T>
+              </DialogClose>
+              <Button
+                disabled={saving || !activeDetail || !title.trim()}
+                variant="default"
+                onClick={() => void handleSave()}
+              >
+                {saving ? <T>Saving...</T> : <T>Save Changes</T>}
+              </Button>
+            </div>
+          </div>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

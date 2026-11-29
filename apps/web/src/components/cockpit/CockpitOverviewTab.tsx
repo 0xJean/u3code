@@ -384,16 +384,16 @@ function buildWorkItemCues(
     }
   }
 
-  if (lifecycle.prdStatus !== "none") {
+  if (lifecycle.prdStatus === "draft" || lifecycle.prdStatus === "approved") {
     cues.push({
       key: "prd",
       iconKind: "prd",
-      text: gt("PRD"),
+      text: lifecycle.deliveryTrack === "backend_service" ? gt("Spec") : gt("PRD"),
       tone: lifecycle.prdStatus === "approved" ? "success" : "muted",
     });
   }
 
-  if (lifecycle.prototypeStatus !== "none") {
+  if (lifecycle.prototypeStatus === "draft" || lifecycle.prototypeStatus === "approved") {
     cues.push({
       key: "proto",
       iconKind: "prototype",
